@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopScout</title>
+  <meta name="description" content="Say what you want to buy. ShopScout checks UK shops and shows what fits your size and budget.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='14' cy='14' r='9' fill='none' stroke='%23c2410c' stroke-width='4'/><path d='M21 21l7 7' stroke='%23c2410c' stroke-width='4' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="/" aria-label="ShopScout home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9"/><path d="M21 21l7 7"/></svg>
+        ShopScout
+      </a>
+      <span class="top-note" id="shopCount"></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Tell us what you're after.<br><span>We'll check the shops.</span></h1>
+      <form id="form" class="ask" autocomplete="off">
+        <label for="q" class="sr">What are you looking for?</label>
+        <textarea id="q" rows="2" placeholder="e.g. A pair of black trousers, 38 waist, from a UK shop, no more than £50"></textarea>
+        <button type="submit" id="go">
+          <span>Find it</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </button>
+      </form>
+      <div class="examples" id="examples" aria-label="Example requests">
+        <button type="button">Black trousers, 38 waist, under £50</button>
+        <button type="button">Men's black jeans, 34 waist, under £40</button>
+        <button type="button">Navy chinos size 36 waist max £30</button>
+        <button type="button">Women's black trousers size 12 under £30</button>
+      </div>
+    </section>
+
+    <section id="status" class="status" hidden>
+      <div class="understood" id="understood"></div>
+      <div class="shops" id="shops"></div>
+    </section>
+
+    <section id="results" hidden>
+      <div class="results-bar">
+        <h2 id="resultsTitle">Results</h2>
+        <label class="sort">Sort
+          <select id="sort">
+            <option value="best">Best match</option>
+            <option value="low">Price: low to high</option>
+            <option value="high">Price: high to low</option>
+          </select>
+        </label>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty" hidden></p>
+    </section>
+
+    <section class="how" id="how">
+      <div><b>1</b><p>Type what you want in your own words — item, colour, size and budget.</p></div>
+      <div><b>2</b><p>ShopScout reads each shop's own website, right now, and checks your size is in stock.</p></div>
+      <div><b>3</b><p>Pick one you like and go straight to that product in the shop.</p></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    Prices and stock come live from each shop's website and can change. Always check the shop's page before you buy.
+  </footer>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

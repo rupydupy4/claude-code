@@ -1,0 +1,14 @@
+{
+  "name": "shopscout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Type what you want to buy; ShopScout searches UK shops and shows matching products with photos and links.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js"
+  },
+  "dependencies": {
+    "playwright": "^1.49.1"
+  }
+}
