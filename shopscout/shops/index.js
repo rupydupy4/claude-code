@@ -1,5 +1,5 @@
-// The list of shops the app searches. To add a shop that publishes product data
-// in its pages, add one entry here: its search address and what its product links look like.
+// The built-in shops. Shops can also be switched off or added from the admin dashboard
+// (see registry.js); those choices are saved in data/settings.json, not here.
 import { marks } from './marks.js';
 import { genericShop } from './generic.js';
 import { shopifyShop } from './shopify.js';
@@ -65,7 +65,7 @@ SHOPS.push(
     id: 'jackjones', name: 'Jack & Jones', domain: 'jackjones.com', sells: 'men',
     searchUrl: q => `https://www.jackjones.com/en-gb/search?q=${enc(q)}`,
     productLink: /^\/en-gb\/product\/\d+_\d+\/[a-z0-9-]+$/,
-    concurrency: 2, maxPages: 8,
+    concurrency: 3, maxPages: 6,
   }),
   genericShop({
     id: 'tu', name: "Tu at Sainsbury's", domain: 'tuclothing.sainsburys.co.uk',

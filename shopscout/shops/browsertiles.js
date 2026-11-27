@@ -6,6 +6,7 @@ import { linkScore, judge } from '../lib/match.js';
 
 export function browserTilesShop(cfg) {
   return {
+    kind: 'cards',
     ...cfg,
     browser: true,
     async search(req) {

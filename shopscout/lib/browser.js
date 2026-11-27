@@ -47,7 +47,15 @@ export async function withPage(url, fn, { waitFor, settleMs = 2500, timeout = 30
     if (status >= 400) throw new Error(`shop replied ${status}`);
     if (waitFor) await page.waitForSelector(waitFor, { timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(settleMs);
-    return await fn(page);
+    try {
+      return await fn(page);
+    } catch (e) {
+      // the shop redirected (e.g. to its UK store) while we were reading: wait for the new page, try once more
+      if (!/context was destroyed|navigat/i.test(e.message)) throw e;
+      await page.waitForLoadState('domcontentloaded', { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(settleMs);
+      return await fn(page);
+    }
   } finally {
     await page.close().catch(() => {});
   }

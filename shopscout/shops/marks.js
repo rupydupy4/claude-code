@@ -24,6 +24,7 @@ const mainAsset = v => (v?.mediaAssets || []).find(a => a.type === 'Main')?.asse
 
 export const marks = {
   id: 'mands',
+  kind: 'custom',
   name: 'Marks & Spencer',
   domain: 'marksandspencer.com',
   async search(req, { maxPages = 10 } = {}) {

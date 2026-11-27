@@ -21,6 +21,24 @@ Then open http://localhost:8797 (or double-click `start.bat` on Windows).
 Six shops are read through a background browser. ShopScout uses the Microsoft Edge that comes with Windows
 (set `SHOPSCOUT_BROWSER=chrome` to use Google Chrome instead, or `SHOPSCOUT_NO_BROWSER=1` to skip those shops).
 
+## Admin dashboard
+
+Open http://localhost:8797/admin. On first start ShopScout creates a random admin password and saves it in
+`data/ADMIN-PASSWORD.txt`; sign in with it, then choose your own (the file is deleted when you do).
+
+- **Overview**: searches today / this week, average results and search time, searches per day, top items,
+  colours and sizes, and how many shops are working.
+- **Shops**: every shop's health (working / unreliable / failing), success rate, speed and matches; switch
+  shops on or off; test one shop or all of them.
+- **Searches**: what people asked for, how ShopScout understood it, and how many results they got.
+- **Add a shop**: add a shop by its search address (and product link pattern, or pick "Shopify"), try it
+  first, then add it. Added shops can be deleted again.
+
+Everything is kept in the `data/` folder (not uploaded to GitHub): `settings.json` (shops switched off /
+added), `shop-health.json`, `searches.jsonl` (search words and result counts only, no personal data) and
+`admin.json` (the password, stored only as a salted scrypt hash). A shop that takes longer than 20 seconds is
+skipped for that search so it can't hold everyone up.
+
 ## How it works
 
 1. **Understands the request** (`lib/parse.js`): item, colour, size (waist, S/M/L, dress size), budget,

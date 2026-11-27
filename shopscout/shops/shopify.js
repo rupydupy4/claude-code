@@ -10,6 +10,7 @@ const UK = [{ name: 'localization', value: 'GB' }, { name: 'cart_currency', valu
 
 export function shopifyShop(cfg) {
   return {
+    kind: 'shopify',
     ...cfg,
     browser: true,
     async search(req, { maxPages = cfg.maxPages || 8 } = {}) {

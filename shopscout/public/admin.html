@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopScout Admin</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body class="admin">
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="/admin" aria-label="ShopScout admin">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9"/><path d="M21 21l7 7"/></svg>
+        ShopScout <span class="tag">Admin</span>
+      </a>
+      <nav class="top-actions" id="topActions" hidden>
+        <a href="/" target="_blank" rel="noopener">Open app ↗</a>
+        <button type="button" id="pwBtn" class="linkish">Password</button>
+        <button type="button" id="logoutBtn" class="linkish">Sign out</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- sign in -->
+  <main class="wrap" id="loginView" hidden>
+    <form class="panel login" id="loginForm">
+      <h1>Sign in</h1>
+      <p class="muted">This page manages ShopScout's shops and shows what people search for.</p>
+      <label>Admin password
+        <input type="password" id="loginPw" autocomplete="current-password" required>
+      </label>
+      <p class="hint" id="firstHint" hidden>First time? Your password is in <code>ShopScout\data\ADMIN-PASSWORD.txt</code> on the computer running ShopScout.</p>
+      <p class="error" id="loginErr" hidden></p>
+      <button type="submit" class="primary">Sign in</button>
+    </form>
+  </main>
+
+  <!-- dashboard -->
+  <main class="wrap" id="appView" hidden>
+    <div class="banner" id="pwBanner" hidden>
+      You're still using the password ShopScout made for you. <button type="button" class="linkish" id="pwBannerBtn">Choose your own</button>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button role="tab" data-tab="shops">Shops</button>
+      <button role="tab" data-tab="searches">Searches</button>
+      <button role="tab" data-tab="add">Add a shop</button>
+    </nav>
+
+    <!-- overview -->
+    <section data-panel="overview">
+      <div class="tiles" id="searchTiles"></div>
+      <div class="grid2">
+        <div class="panel">
+          <h2>Searches per day <span class="muted small">last 14 days</span></h2>
+          <div class="chart" id="dayChart" role="img"></div>
+        </div>
+        <div class="panel">
+          <h2>Shop health</h2>
+          <div class="health" id="healthSummary"></div>
+          <button type="button" class="ghost" id="testAllBtn2">Test all shops now</button>
+        </div>
+      </div>
+      <div class="grid3">
+        <div class="panel"><h2>Top items <span class="muted small">7 days</span></h2><ol class="rank" id="topItems"></ol></div>
+        <div class="panel"><h2>Top colours</h2><ol class="rank" id="topColours"></ol></div>
+        <div class="panel"><h2>Top sizes</h2><ol class="rank" id="topSizes"></ol></div>
+      </div>
+      <div class="panel subtle">
+        <h2>Shops that refuse automated visits</h2>
+        <p class="muted" id="blockedList"></p>
+        <p class="muted small">These need the shop's affiliate product feed (e.g. through Awin) to be added.</p>
+      </div>
+    </section>
+
+    <!-- shops -->
+    <section data-panel="shops" hidden>
+      <div class="toolbar">
+        <div class="filters" id="shopFilters">
+          <button data-f="all" class="on">All</button>
+          <button data-f="problems">Problems</button>
+          <button data-f="off">Switched off</button>
+          <button data-f="added">Added by you</button>
+        </div>
+        <button type="button" class="primary small-btn" id="testAllBtn">Test all shops</button>
+      </div>
+      <p class="muted small" id="testAllStatus" hidden></p>
+      <div class="shoplist" id="shopList"></div>
+    </section>
+
+    <!-- searches -->
+    <section data-panel="searches" hidden>
+      <div class="panel flush">
+        <table class="table">
+          <thead><tr><th>When</th><th>What they asked</th><th>Understood as</th><th class="num">Results</th><th class="num">Time</th></tr></thead>
+          <tbody id="searchRows"></tbody>
+        </table>
+        <p class="empty-note" id="noSearches" hidden>No searches yet.</p>
+      </div>
+      <p class="muted small">Only the search words and the results count are kept: no names, IP addresses or device details.</p>
+    </section>
+
+    <!-- add a shop -->
+    <section data-panel="add" hidden>
+      <div class="grid2 top-align">
+        <form class="panel" id="addForm">
+          <h2>Add a shop</h2>
+          <label>Shop name
+            <input name="name" required maxlength="60" placeholder="e.g. Charles Tyrwhitt">
+          </label>
+          <label>How ShopScout reads it
+            <select name="kind" id="kindSel">
+              <option value="page">Reads product pages (most shops)</option>
+              <option value="shopify">Shopify shop (uses the background browser)</option>
+            </select>
+          </label>
+          <label>Search address
+            <input name="searchUrl" required placeholder="https://www.shop.co.uk/search?q={q}">
+            <span class="hint">Search the shop for anything, copy the address, and replace your search words with <code>{q}</code>.</span>
+          </label>
+          <label id="linkField">Product link pattern
+            <input name="productLink" placeholder="^/product/[a-z0-9-]+\.html$">
+            <span class="hint">What product page addresses look like (after the domain), as a pattern. E.g. <code>/p/</code> matches any address containing /p/.</span>
+          </label>
+          <label>Sells
+            <select name="sells">
+              <option value="">Men and women</option>
+              <option value="men">Menswear only</option>
+              <option value="women">Womenswear only</option>
+            </select>
+          </label>
+          <label>Test search
+            <input name="q" value="black trousers">
+          </label>
+          <p class="error" id="addErr" hidden></p>
+          <div class="row">
+            <button type="button" class="ghost" id="tryBtn">Try it</button>
+            <button type="submit" class="primary">Add shop</button>
+          </div>
+        </form>
+        <div class="panel" id="tryPanel">
+          <h2>Test results</h2>
+          <p class="muted" id="tryNote">Press <b>Try it</b> to see what ShopScout finds at this shop before adding it.</p>
+          <div class="minigrid" id="tryCards"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="pwDialog">
+    <form method="dialog" id="pwForm" class="pwform">
+      <h2>Change password</h2>
+      <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+      <label>New password <input type="password" name="next" autocomplete="new-password" minlength="10" required></label>
+      <p class="hint">At least 10 characters. Everyone is signed out afterwards.</p>
+      <p class="error" id="pwErr" hidden></p>
+      <div class="row">
+        <button type="button" class="ghost" id="pwCancel">Cancel</button>
+        <button type="submit" class="primary">Change</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="tooltip" id="tip" hidden></div>
+  <script src="admin.js" type="module"></script>
+</body>
+</html>

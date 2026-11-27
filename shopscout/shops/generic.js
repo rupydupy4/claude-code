@@ -8,6 +8,7 @@ import { linkScore, judge } from '../lib/match.js';
 
 export function genericShop(cfg) {
   return {
+    kind: 'page',
     ...cfg,
     async search(req, { maxPages = cfg.maxPages || 12 } = {}) {
       const q = [req.gender === 'men' ? 'mens' : req.gender === 'women' ? 'womens' : '', req.colour, req.item || req.raw]
