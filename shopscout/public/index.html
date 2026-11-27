@@ -43,6 +43,10 @@
         <button type="button">Navy chinos size 36 waist max £30</button>
         <button type="button">Women's black trousers size 12 under £30</button>
       </div>
+      <div class="saved" id="saved" hidden>
+        <h2>Your saved searches</h2>
+        <div class="saved-list" id="savedList"></div>
+      </div>
     </section>
 
     <section id="status" class="status" hidden>
@@ -53,6 +57,10 @@
     <section id="results" hidden>
       <div class="results-bar">
         <h2 id="resultsTitle">Results</h2>
+        <button type="button" class="save-btn" id="saveBtn" hidden aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>
+          <span>Save search</span>
+        </button>
         <label class="sort">Sort
           <select id="sort">
             <option value="best">Best match</option>
@@ -60,6 +68,13 @@
             <option value="high">Price: high to low</option>
           </select>
         </label>
+      </div>
+      <div class="refine" id="refine" hidden>
+        <label class="toggle" id="sizeOnlyWrap" hidden>
+          <input type="checkbox" id="sizeOnly">
+          <span>Only where my size is confirmed</span>
+        </label>
+        <div class="shopfilter" id="shopFilter" aria-label="Filter by shop"></div>
       </div>
       <div class="grid" id="grid"></div>
       <p class="empty" id="empty" hidden></p>

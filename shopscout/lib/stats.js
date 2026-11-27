@@ -42,6 +42,26 @@ export function shopHealth(shopId) {
 
 export function forgetShop(shopId) { delete health[shopId]; dirty = true; }
 
+// "View at shop" clicks: which shop, the price shown, when. Nothing about the person.
+const CLICK_LOG = 'clicks.jsonl';
+export function recordClick({ shop, price }) {
+  appendLine(CLICK_LOG, { t: Date.now(), shop, price: Number.isFinite(price) ? price : null });
+}
+
+export function clickSummary() {
+  const all = readLines(CLICK_LOG, { limit: 50000 });
+  const now = Date.now(), day = 24 * 3600 * 1000;
+  const week = all.filter(c => now - c.t < 7 * day);
+  const byShop = {};
+  for (const c of all) {
+    const s = byShop[c.shop] ||= { week: 0, month: 0, total: 0, value: 0 };
+    s.total++;
+    if (now - c.t < 30 * day) s.month++;
+    if (now - c.t < 7 * day) { s.week++; s.value += c.price || 0; }
+  }
+  return { total: all.length, week: week.length, weekValue: Math.round(week.reduce((s, c) => s + (c.price || 0), 0)), byShop };
+}
+
 export function logSearch(entry) {
   appendLine(SEARCH_LOG, { t: Date.now(), ...entry });
 }

@@ -6,10 +6,10 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseRequest, describeSize } from './lib/parse.js';
+import { parseRequest, describeSize, hasSomethingToFind } from './lib/parse.js';
 import { BLOCKED } from './shops/index.js';
-import { activeShops, allShops, findShop, setEnabled, addCustomShop, removeCustomShop, cleanShopConfig, buildShop, customConfig, KINDS } from './shops/registry.js';
-import { recordShopRun, shopHealth, forgetShop, logSearch, recentSearches, searchSummary } from './lib/stats.js';
+import { activeShops, allShops, findShop, setEnabled, addCustomShop, removeCustomShop, cleanShopConfig, buildShop, customConfig, affiliateFor, setAffiliate, KINDS } from './shops/registry.js';
+import { recordShopRun, shopHealth, forgetShop, logSearch, recentSearches, searchSummary, recordClick, clickSummary } from './lib/stats.js';
 import * as auth from './lib/auth.js';
 import { DATA_DIR } from './lib/store.js';
 
@@ -56,8 +56,10 @@ async function runShop(shop, parsed, { test = false, useCache = true } = {}) {
   }
 }
 
-function shopRow({ shop, enabled }) {
+function shopRow({ shop, enabled }, clicks = clickSummary()) {
   return {
+    clicks: clicks.byShop[shop.id] || { week: 0, month: 0, total: 0, value: 0 },
+    affiliate: affiliateFor(shop.id),
     id: shop.id, name: shop.name, domain: shop.domain, enabled,
     kind: shop.kind, kindLabel: KINDS[shop.kind] || shop.kind,
     sells: shop.sells || 'all', added: !!shop.added, browser: !!shop.browser,
@@ -103,15 +105,22 @@ async function handleAdmin(req, res, url) {
     return json(res, 200, { ok: true, note: 'Password changed. Please sign in again.' });
   }
   if (path === '/overview') {
-    const rows = allShops().map(shopRow);
+    const clicks = clickSummary();
+    const rows = allShops().map(r => shopRow(r, clicks));
     const count = st => rows.filter(r => r.enabled && r.health.status === st).length;
+    const topShops = rows.filter(r => r.clicks.week).sort((a, b) => b.clicks.week - a.clicks.week).slice(0, 8)
+      .map(r => ({ name: r.name, n: r.clicks.week }));
     return json(res, 200, {
+      clicks: { week: clicks.week, total: clicks.total, weekValue: clicks.weekValue, topShops },
       searches: searchSummary(),
       shops: { total: rows.length, enabled: rows.filter(r => r.enabled).length, working: count('working'), unreliable: count('unreliable'), failing: count('failing'), untested: count('unknown') },
       blocked: BLOCKED,
     });
   }
-  if (path === '/shops' && req.method === 'GET') return json(res, 200, { shops: allShops().map(shopRow), kinds: KINDS });
+  if (path === '/shops' && req.method === 'GET') {
+    const clicks = clickSummary();
+    return json(res, 200, { shops: allShops().map(r => shopRow(r, clicks)), kinds: KINDS });
+  }
   if (path === '/searches') return json(res, 200, { searches: recentSearches(Math.min(+url.searchParams.get('limit') || 50, 500)) });
 
   if (path === '/shops' && req.method === 'POST') {
@@ -135,10 +144,14 @@ async function handleAdmin(req, res, url) {
     } catch (e) { return json(res, 200, { ms: Date.now() - s, error: e.message, cards: [] }); }
   }
 
-  const m = path.match(/^\/shops\/([a-z0-9-]+)(\/(enable|test))?$/);
+  const m = path.match(/^\/shops\/([a-z0-9-]+)(\/(enable|test|affiliate))?$/);
   if (m) {
     const shop = findShop(m[1]);
     if (!shop) return json(res, 404, { error: 'No such shop.' });
+    if (m[3] === 'affiliate' && req.method === 'POST') {
+      const { template } = await readBody(req);
+      try { return json(res, 200, { ok: true, affiliate: setAffiliate(shop.id, template) }); } catch (e) { return json(res, 400, { error: e.message }); }
+    }
     if (m[3] === 'enable' && req.method === 'POST') {
       const { enabled } = await readBody(req);
       setEnabled(shop.id, !!enabled);
@@ -168,6 +181,21 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/admin/')) return await handleAdmin(req, res, url);
 
+    // "View at shop" goes through here: count the click, then forward to the shop
+    // (through the shop's affiliate link if one is set). Only forwards to that shop's own website.
+    if (url.pathname === '/go') {
+      const shop = findShop(url.searchParams.get('s') || '');
+      let dest = null;
+      try { dest = new URL(url.searchParams.get('u') || ''); } catch { /* bad link */ }
+      const okHost = shop && dest && /^https?:$/.test(dest.protocol)
+        && (dest.hostname === shop.domain || dest.hostname.endsWith('.' + shop.domain));
+      if (!okHost) { res.writeHead(400, { 'content-type': 'text/plain' }); return res.end('That link is not for a ShopScout shop.'); }
+      recordClick({ shop: shop.id, price: parseFloat(url.searchParams.get('p')) });
+      const aff = affiliateFor(shop.id);
+      res.writeHead(302, { location: aff ? aff.replace('{url}', encodeURIComponent(dest.href)) : dest.href, 'cache-control': 'no-store' });
+      return res.end();
+    }
+
     if (url.pathname === '/api/shops') {
       return json(res, 200, { shops: activeShops().map(s => ({ id: s.id, name: s.name, domain: s.domain })), blocked: BLOCKED });
     }
@@ -179,7 +207,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
       const send = o => res.write(JSON.stringify(o) + '\n');
       send({ type: 'parsed', parsed });
-      if (!parsed.item && !parsed.colour) {
+      if (!hasSomethingToFind(parsed)) {
         send({ type: 'done', note: 'Tell me what you are looking for, e.g. "black trousers".' });
         return res.end();
       }
@@ -203,7 +231,7 @@ const server = http.createServer(async (req, res) => {
       send({ type: 'done', ms });
       res.end();
       logSearch({
-        q, item: parsed.item, colour: parsed.colour, size: describeSize(parsed.size), gender: parsed.gender,
+        q, item: parsed.item || parsed.keyword, styles: parsed.styles, colour: parsed.colour, size: describeSize(parsed.size), gender: parsed.gender,
         maxPrice: parsed.maxPrice, results, shopsWithResults, failed, ms,
       });
       console.log(`[search] "${q}" ${ms}ms, ${results} results`);

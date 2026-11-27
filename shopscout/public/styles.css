@@ -83,7 +83,7 @@ h1 span { color: var(--accent); }
 @keyframes pulse { 50% { opacity: .25; } }
 
 /* results */
-.results-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 14px; }
+.results-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 8px 0 14px; flex-wrap: wrap; }
 .results-bar h2 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
 .sort { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
 .sort select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
@@ -107,12 +107,45 @@ h1 span { color: var(--accent); }
 .card .go:hover { background: var(--accent); color: var(--accent-ink); }
 .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
 
+/* save button */
+.save-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+.save-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.save-btn[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.save-btn[aria-pressed="true"] svg { fill: currentColor; }
+.results-bar .sort { margin-left: 8px; }
+
+/* refine row */
+.refine { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 0 0 16px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.shopfilter { display: flex; flex-wrap: wrap; gap: 6px; }
+.shopfilter button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
+.shopfilter button .n { color: var(--muted); margin-left: 4px; }
+.shopfilter button.off { opacity: .45; text-decoration: line-through; }
+.shopfilter button.all { font-weight: 700; }
+
+/* new badge */
+.card .newtag { position: absolute; right: 10px; top: 10px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 800; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; }
+.card .was { color: var(--muted); text-decoration: line-through; font-size: 14px; font-weight: 500; margin-left: 6px; }
+
+/* saved searches */
+.saved { margin-top: 22px; }
+.saved h2 { font-size: 15px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+.saved-list { display: grid; gap: 8px; }
+.saved-item { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.saved-item button.run { flex: 1; text-align: left; background: none; border: 0; font: inherit; color: var(--ink); cursor: pointer; padding: 0; }
+.saved-item .when { display: block; font-size: 12.5px; color: var(--muted); }
+.saved-item button.remove { background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 2px 6px; }
+.saved-item button.remove:hover { color: var(--ink); }
+
 /* how it works */
 .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 40px 0 24px; }
 .how div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
 .how b { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 14px; }
 .how p { margin: 8px 0 0; color: var(--muted); font-size: 14.5px; }
 body.searched .how { display: none; }
+body.searched .saved { display: none; }
+[hidden] { display: none !important; }
 body.searched .hero { padding-top: 24px; }
 body.searched h1 { display: none; }
 

@@ -5,6 +5,7 @@
 //    for the exact name, price, photo and stock in every size.
 import { withPage } from '../lib/browser.js';
 import { linkScore, judge } from '../lib/match.js';
+import { searchText } from '../lib/parse.js';
 
 const UK = [{ name: 'localization', value: 'GB' }, { name: 'cart_currency', value: 'GBP' }];
 
@@ -15,7 +16,7 @@ export function shopifyShop(cfg) {
     browser: true,
     async search(req, { maxPages = cfg.maxPages || 8 } = {}) {
       // these shops' search boxes work best with just colour + item (men's/women's is filtered afterwards)
-      const q = [req.colour, req.item || req.raw].filter(Boolean).join(' ');
+      const q = searchText(req, { gender: false });
       const url = cfg.searchUrl(q);
       const data = await withPage(url, async page => {
         // the shop's own instant search (what its search box uses) gives the most relevant products

@@ -5,14 +5,14 @@ import { getPage, mapLimit, abs } from '../lib/http.js';
 import { itemListUrls, productFromPage } from '../lib/jsonld.js';
 import { sizesFromHtml } from '../lib/sizes.js';
 import { linkScore, judge } from '../lib/match.js';
+import { searchText } from '../lib/parse.js';
 
 export function genericShop(cfg) {
   return {
     kind: 'page',
     ...cfg,
     async search(req, { maxPages = cfg.maxPages || 12 } = {}) {
-      const q = [req.gender === 'men' ? 'mens' : req.gender === 'women' ? 'womens' : '', req.colour, req.item || req.raw]
-        .filter(Boolean).join(' ');
+      const q = searchText(req);
       const page = await getPage(cfg.searchUrl(q));
       let links = itemListUrls(page.html);
       if (!links.length || cfg.ignoreItemList) {

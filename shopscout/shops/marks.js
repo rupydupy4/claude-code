@@ -1,7 +1,8 @@
 // Marks & Spencer: its search page and product pages carry full data,
 // including stock for every size, so we read those directly.
 import { getPage, mapLimit } from '../lib/http.js';
-import { judge, linkScore } from '../lib/match.js';
+import { judge, linkScore, colourRegex } from '../lib/match.js';
+import { searchText } from '../lib/parse.js';
 
 const IMG = id => `https://assets.digitalcontent.marksandspencer.app/image/upload/w_600,q_auto,f_auto/${id}`;
 
@@ -28,11 +29,11 @@ export const marks = {
   name: 'Marks & Spencer',
   domain: 'marksandspencer.com',
   async search(req, { maxPages = 10 } = {}) {
-    const q = [req.gender === 'men' ? 'mens' : req.gender === 'women' ? 'womens' : '', req.colour, req.item || req.raw].filter(Boolean).join(' ');
+    const q = searchText(req);
     const page = await getPage(`https://www.marksandspencer.com/search?searchTerm=${encodeURIComponent(q)}`);
     const data = nextData(page.html);
     const list = data?.props?.pageProps?.serverSideGqlResponseFed?.searchResultData?.search?.results?.products || [];
-    const wantC = req.colour ? new RegExp(`\\b${req.colour}\\b`, 'i') : null;
+    const wantC = req.colour ? colourRegex(req.colour) : null;
 
     const candidates = list.map((p, i) => {
       const colourVariant = wantC ? (p.variants || []).find(v => wantC.test(v.colour || '')) : p.variants?.[0];
@@ -43,7 +44,8 @@ export const marks = {
         url: `https://www.marksandspencer.com${path}${colourParam ? `?color=${encodeURIComponent(colourParam)}` : ''}`,
         price: firstNumber(p.price?.listPrice) ?? firstNumber(p.price) ?? colourVariant?.price,
       };
-    }).filter(c => !wantC || c.colourVariant)
+    // products with no colours listed here are kept: their colour is checked on their own page
+    }).filter(c => !wantC || c.colourVariant || !(c.p.variants || []).length)
       .filter(c => req.maxPrice == null || c.price == null || c.price <= req.maxPrice + 0.001)
       .map(c => ({ ...c, s: linkScore(`${c.p.title} ${c.p.productDefinition || ''} ${c.url}`, req) - c.i * 0.01 }))
       .filter(c => c.s > -3)

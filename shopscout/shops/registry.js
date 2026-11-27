@@ -6,8 +6,8 @@ import { shopifyShop } from './shopify.js';
 import { readJson, writeJson } from '../lib/store.js';
 
 const SETTINGS = 'settings.json';
-let settings = readJson(SETTINGS, { disabled: [], custom: [] });
-settings.disabled ||= []; settings.custom ||= [];
+let settings = readJson(SETTINGS, { disabled: [], custom: [], affiliate: {} });
+settings.disabled ||= []; settings.custom ||= []; settings.affiliate ||= {};
 
 const save = () => writeJson(SETTINGS, settings);
 
@@ -91,6 +91,21 @@ export function removeCustomShop(id) {
   settings.disabled = settings.disabled.filter(x => x !== id);
   save();
   return settings.custom.length < before;
+}
+
+// Affiliate link per shop, e.g. https://www.awin1.com/cread.php?awinmid=123&awinaffid=456&ued={url}
+// ({url} = the product address). Empty = link straight to the shop.
+export function affiliateFor(id) { return settings.affiliate[id] || null; }
+export function setAffiliate(id, template) {
+  const t = String(template || '').trim();
+  if (!t) { delete settings.affiliate[id]; save(); return null; }
+  let u;
+  try { u = new URL(t.replace('{url}', 'https%3A%2F%2Fexample.com')); } catch { throw new Error('That is not a full web address.'); }
+  if (u.protocol !== 'https:') throw new Error('Affiliate links must start with https://');
+  if (!t.includes('{url}')) throw new Error('Put {url} in the affiliate link where the product address goes.');
+  settings.affiliate[id] = t.slice(0, 500);
+  save();
+  return settings.affiliate[id];
 }
 
 export function customConfig(id) { return settings.custom.find(c => c.id === id) || null; }

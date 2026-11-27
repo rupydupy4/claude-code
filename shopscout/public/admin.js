@@ -49,7 +49,7 @@ function showLogin() {
 }
 function showApp() {
   $('#loginView').hidden = true; $('#appView').hidden = false; $('#topActions').hidden = false;
-  loadOverview(); loadShops();
+  loadShops().then(loadOverview, loadOverview);
 }
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -97,7 +97,12 @@ async function loadOverview() {
     [s.avgResults ?? '–', 'Average results per search'],
     [s.avgMs != null ? (s.avgMs / 1000).toFixed(1) + ' s' : '–', 'Average search time'],
     [s.noResults, 'Searches with no results (7 days)'],
+    [d.clicks.week, 'Clicks to shops (7 days)'],
   ];
+  rankList('#topClicks', d.clicks.topShops, 'No clicks yet');
+  const affCount = shops.filter(x => x.affiliate).length;
+  $('#clickNote').innerHTML = `${d.clicks.week} click${d.clicks.week === 1 ? '' : 's'} to shops this week, on products worth <b>${money(d.clicks.weekValue || 0)}</b> in total. `
+    + (affCount ? `<span class="aff-on">${affCount} shop${affCount === 1 ? ' has' : 's have'} an affiliate link.</span>` : 'No affiliate links set up yet.');
   $('#searchTiles').innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join('');
   drawDays(s.days);
   const h = d.shops;
@@ -110,11 +115,11 @@ async function loadOverview() {
   $('#blockedList').textContent = d.blocked.join(', ');
 }
 
-function rankList(sel, rows) {
+function rankList(sel, rows, emptyText = 'No searches yet') {
   const max = Math.max(1, ...rows.map(r => r.n));
   $(sel).innerHTML = rows.length
     ? rows.map(r => `<li><span>${esc(r.name[0].toUpperCase() + r.name.slice(1))}</span><span class="n">${r.n}</span><span class="track"><i style="width:${(r.n / max) * 100}%"></i></span></li>`).join('')
-    : '<li class="muted">No searches yet</li>';
+    : `<li class="muted">${esc(emptyText)}</li>`;
 }
 
 function drawDays(days) {
@@ -170,6 +175,8 @@ function renderShops() {
         <span>Speed <b>${h.avgMs != null ? (h.avgMs / 1000).toFixed(1) + ' s' : '–'}</b></span>
         <span>Matches <b>${h.avgMatches ?? '–'}</b></span>
         <span>Checked <b>${esc(ago(h.lastAt))}</b></span>
+        <span>Clicks <b>${s.clicks.week}</b> this week</span>
+        <span>Affiliate <button type="button" class="linkish" data-act="affiliate">${s.affiliate ? '<span class="aff-on">on</span> · change' : 'add link'}</button></span>
       </div>
       <div class="acts">
         <button type="button" class="ghost small-btn" data-act="test">Test</button>
@@ -207,6 +214,12 @@ $('#shopList').addEventListener('click', async e => {
   const id = el.closest('.shop-row').dataset.id;
   const shop = shops.find(s => s.id === id);
   if (el.dataset.act === 'test') await testShop(id);
+  if (el.dataset.act === 'affiliate') {
+    const t = prompt(`Affiliate link for ${shop.name}.\nPaste the link from the affiliate network with {url} where the product address goes, e.g.\nhttps://www.awin1.com/cread.php?awinmid=1234&awinaffid=5678&ued={url}\n\nLeave empty to link straight to the shop.`, shop.affiliate || '');
+    if (t === null) return;
+    try { await api(`/shops/${id}/affiliate`, { body: { template: t } }); } catch (err) { alert(err.message); }
+    loadShops();
+  }
   if (el.dataset.act === 'delete') {
     if (!confirm(`Delete ${shop.name} from ShopScout? You can add it again later.`)) return;
     await api(`/shops/${id}`, { method: 'DELETE' });

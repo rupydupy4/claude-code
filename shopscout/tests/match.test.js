@@ -1,0 +1,104 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseRequest } from '../lib/parse.js';
+import { judge } from '../lib/match.js';
+import { matchSize, evaluateSize, sizesFromHtml } from '../lib/sizes.js';
+import { productFromPage } from '../lib/jsonld.js';
+
+const shop = { id: 'test', name: 'Test Shop' };
+const product = (over = {}) => ({
+  title: 'Slim Fit Black Trousers', url: 'https://shop.example/p/slim-black-trousers', image: 'https://img/1.jpg',
+  currency: 'GBP', price: 35, inStock: true,
+  variants: [
+    { size: '36R', colour: null, price: 35, inStock: true },
+    { size: '38R', colour: null, price: 35, inStock: true },
+    { size: '40R', colour: null, price: 35, inStock: false },
+  ],
+  ...over,
+});
+
+test('size matching', () => {
+  assert.equal(matchSize('38R', { kind: 'waist', value: 38 }), 'exact');
+  assert.equal(matchSize('W38 L32', { kind: 'waist', value: 38 }), 'exact');
+  assert.equal(matchSize('38 31in', { kind: 'waist', value: 38 }), 'exact');
+  assert.equal(matchSize('XL', { kind: 'waist', value: 38 }), 'approx');
+  assert.equal(matchSize('36R', { kind: 'waist', value: 38 }), false);
+  assert.equal(matchSize('Medium', { kind: 'letter', value: 'M' }), 'exact');
+  assert.equal(matchSize('UK 12', { kind: 'number', value: 12 }), 'exact');
+});
+
+test('a matching product becomes a card with its size confirmed', () => {
+  const r = judge(product(), parseRequest('black trousers 38 waist under £50'), shop);
+  assert.ok(r.card);
+  assert.equal(r.card.size.status, 'in_stock');
+  assert.deepEqual(r.card.size.labels, ['38R']);
+  assert.equal(r.card.price, 35);
+});
+
+test('products are left out for the right reasons', () => {
+  const req = parseRequest('black trousers 38 waist under £50');
+  assert.equal(judge(product({ price: 60, variants: [{ size: '38R', price: 60, inStock: true }] }), req, shop).reject, 'price');
+  assert.equal(judge(product(), parseRequest('black trousers 40 waist'), shop).reject, 'size');       // 40 sold out
+  assert.equal(judge(product(), parseRequest('black trousers 42 waist'), shop).reject, 'size');       // not made
+  assert.equal(judge(product({ title: 'Slim Fit Navy Trousers', url: 'https://shop.example/p/navy' }), req, shop).reject, 'colour');
+  assert.equal(judge(product({ title: 'Black Hoodie', url: 'https://shop.example/p/hoodie' }), req, shop).reject, 'item');
+  assert.equal(judge(product({ title: "Women's Black Trousers" }), req, shop).reject, 'gender');
+  assert.equal(judge(product({ title: 'Black Pyjama Trousers' }), req, shop).reject, 'item');
+  assert.equal(judge(product({ title: 'Boys Black Trousers' }), req, shop).reject, 'kids');
+  assert.equal(judge(product({ currency: 'EUR' }), req, shop).reject, 'currency');
+  assert.equal(judge(product(), parseRequest('black linen trousers 38 waist'), shop).reject, 'style');
+  assert.ok(judge(product({ title: 'Black Linen Trousers' }), parseRequest('black linen trousers 38 waist'), shop).card);
+});
+
+test('colour variants pick the right colour', () => {
+  const p = product({
+    title: 'Chinos', url: 'https://shop.example/p/chinos',
+    variants: [
+      { size: '38', colour: 'Navy', price: 30, inStock: true, image: 'navy.jpg' },
+      { size: '38', colour: 'Black', price: 25, inStock: true, image: 'black.jpg', url: 'https://shop.example/p/chinos#black' },
+    ],
+  });
+  const r = judge(p, parseRequest('black chinos 38 waist'), shop);
+  assert.equal(r.card.image, 'black.jpg');
+  assert.equal(r.card.price, 25);
+  assert.equal(r.card.url, 'https://shop.example/p/chinos#black');
+});
+
+test('size status when the shop gives no sizes', () => {
+  assert.equal(evaluateSize([], { kind: 'waist', value: 38 }).status, 'unknown');
+  const r = judge(product({ title: 'Black Twill Trousers W38 L29', variants: [] }), parseRequest('black trousers 38 waist'), shop);
+  assert.equal(r.card.size.status, 'in_stock');
+  assert.equal(judge(product({ title: 'Black Twill Trousers W34 L29', variants: [] }), parseRequest('black trousers 38 waist'), shop).reject, 'size');
+});
+
+test('size buttons read from a product page', () => {
+  const html = `
+    <li class="size-attribute selectable" data-attr-value="10_s">10 S</li>
+    <li class="size-attribute unselectable" data-attr-value="12_s">12 S</li>
+    <button class="size-button notify-me-available" data-attr-value="078">28/30 <svg></svg></button>
+    <span class="swatch colour" data-attr-value="black">Black</span>`;
+  const sizes = sizesFromHtml(html);
+  assert.deepEqual(sizes.map(s => s.size), ['10 S', '12 S', '28/30']);
+  assert.equal(sizes[0].inStock, true);
+  assert.equal(sizes[1].inStock, false);
+  assert.equal(sizes[2].inStock, false);
+});
+
+test('product data read from page markup', () => {
+  const html = `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org', '@type': 'ProductGroup', name: 'Tailored Trousers', image: ['https://img/t.jpg'],
+    hasVariant: [
+      { '@type': 'Product', size: '38R', color: 'Black', offers: { price: '29.98', priceCurrency: 'GBP', availability: 'InStock' } },
+      { '@type': 'Product', size: '40R', color: 'Black', offers: { price: '29.98', priceCurrency: 'GBP', availability: 'https://schema.org/OutOfStock' } },
+    ],
+  })}</script>`;
+  const p = productFromPage(html, 'https://shop.example/p/tailored');
+  assert.equal(p.title, 'Tailored Trousers');
+  assert.equal(p.price, 29.98);
+  assert.equal(p.variants.length, 2);
+  assert.equal(p.variants[1].inStock, false);
+
+  const meta = productFromPage('<meta property="og:title" content="Black Jeans | Shop"><meta property="og:image" content="https://img/j.jpg"><meta property="og:product:price:amount" content="57.00">', 'https://shop.example/j');
+  assert.equal(meta.title, 'Black Jeans');
+  assert.equal(meta.price, 57);
+});

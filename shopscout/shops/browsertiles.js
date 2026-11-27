@@ -3,6 +3,7 @@
 // Sizes can't be checked this way, so cards say "check size on shop's site".
 import { withPage, readTiles } from '../lib/browser.js';
 import { linkScore, judge } from '../lib/match.js';
+import { searchText } from '../lib/parse.js';
 
 export function browserTilesShop(cfg) {
   return {
@@ -10,7 +11,7 @@ export function browserTilesShop(cfg) {
     ...cfg,
     browser: true,
     async search(req) {
-      const q = [req.colour, req.item || req.raw].filter(Boolean).join(' ');
+      const q = searchText(req, { gender: false });
       const tiles = await withPage(cfg.searchUrl(q), page => readTiles(page, cfg.productLink), { settleMs: cfg.settleMs || 2500 });
       const cards = [];
       const rejected = {};

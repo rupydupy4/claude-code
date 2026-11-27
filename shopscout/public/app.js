@@ -4,12 +4,75 @@ const grid = $('#grid'), empty = $('#empty');
 let cards = [];
 let shopList = [];
 let controller = null;
+let current = null;          // { text, parsed, done }
+let wantedSize = false;      // did the request include a size?
+const hiddenShops = new Set();
+let seenBefore = null;       // Set of product links seen the last time this saved search ran
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '£' + (Number.isInteger(n) ? n : n.toFixed(2));
 const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>';
 
+/* ---------- saved searches (kept on this device only) ---------- */
+const SAVED_KEY = 'shopscout_saved_v1';
+function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } }
+function storeSaved(list) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 30))); } catch { /* private mode */ } }
+const norm = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
+const findSaved = text => loadSaved().find(s => norm(s.q) === norm(text));
+
+function ago(t) {
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} hours ago`;
+  const d = Math.round(s / 86400);
+  return d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
+function renderSaved() {
+  const list = loadSaved();
+  $('#saved').hidden = !list.length;
+  $('#savedList').innerHTML = list.map((s, i) => `
+    <div class="saved-item">
+      <button type="button" class="run" data-i="${i}">${esc(s.q)}
+        <span class="when">${s.lastRun ? `Checked ${esc(ago(s.lastRun))}${s.lastCount != null ? ` · ${s.lastCount} found` : ''}` : 'Not run yet'}</span>
+      </button>
+      <button type="button" class="remove" data-i="${i}" aria-label="Remove saved search">×</button>
+    </div>`).join('');
+}
+$('#savedList').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const list = loadSaved(); const s = list[+b.dataset.i]; if (!s) return;
+  if (b.classList.contains('remove')) { list.splice(+b.dataset.i, 1); storeSaved(list); renderSaved(); return; }
+  q.value = s.q; form.requestSubmit();
+});
+
+function syncSaveBtn() {
+  const saved = current && findSaved(current.text);
+  $('#saveBtn').hidden = !current;
+  $('#saveBtn').setAttribute('aria-pressed', saved ? 'true' : 'false');
+  $('#saveBtn span').textContent = saved ? 'Saved' : 'Save search';
+}
+$('#saveBtn').addEventListener('click', () => {
+  if (!current) return;
+  let list = loadSaved();
+  if (findSaved(current.text)) list = list.filter(s => norm(s.q) !== norm(current.text));
+  else list.unshift({ q: current.text, savedAt: Date.now(), lastRun: current.done ? Date.now() : null, lastCount: current.done ? cards.length : null, seen: cards.map(c => c.url).slice(0, 300) });
+  storeSaved(list); syncSaveBtn(); renderSaved();
+});
+
+// after a saved search finishes: remember what was seen, so next time new items get a "New" tag
+function updateSavedAfterRun() {
+  const list = loadSaved();
+  const s = list.find(x => norm(x.q) === norm(current.text));
+  if (!s) return;
+  s.lastRun = Date.now(); s.lastCount = cards.length;
+  s.seen = [...new Set([...cards.map(c => c.url), ...(s.seen || [])])].slice(0, 300);
+  storeSaved(list);
+}
+
+/* ---------- shop list ---------- */
 fetch('/api/shops').then(r => r.json()).then(d => {
   shopList = d.shops;
   $('#shopCount').textContent = `Searching ${d.shops.length} UK shops`;
@@ -23,7 +86,15 @@ $('#examples').addEventListener('click', e => {
 q.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
 });
-$('#sort').addEventListener('change', render);
+$('#sort').addEventListener('change', () => render(current?.done));
+$('#sizeOnly').addEventListener('change', () => render(current?.done));
+$('#shopFilter').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.shop === '*') hiddenShops.clear();
+  else if (hiddenShops.has(b.dataset.shop)) hiddenShops.delete(b.dataset.shop);
+  else hiddenShops.add(b.dataset.shop);
+  render(current?.done);
+});
 form.addEventListener('submit', e => { e.preventDefault(); search(q.value.trim()); });
 
 function describeSize(s) {
@@ -35,11 +106,14 @@ function showUnderstood(p) {
   const chips = [];
   const cap = s => s[0].toUpperCase() + s.slice(1);
   if (p.colour) chips.push(cap(p.colour));
+  for (const s of p.styles || []) chips.push(cap(s));
   if (p.item) chips.push(cap(p.item));
+  else if (p.keyword) chips.push(cap(p.keyword));
   if (p.gender) chips.push(p.gender === 'men' ? "Men's" : "Women's");
   if (p.size) chips.push(describeSize(p.size));
   if (p.minPrice != null && p.maxPrice != null) chips.push(`${money(p.minPrice)}–${money(p.maxPrice)}`);
   else if (p.maxPrice != null) chips.push(`Up to ${money(p.maxPrice)}`);
+  else if (p.minPrice != null) chips.push(`From ${money(p.minPrice)}`);
   chips.push('UK shops');
   const missing = [];
   if (!p.size) missing.push('any size');
@@ -62,14 +136,21 @@ async function search(text) {
   document.body.classList.add('searched');
   history.replaceState(null, '', '?q=' + encodeURIComponent(text));
   cards = [];
+  current = { text, parsed: null, done: false };
+  hiddenShops.clear();
+  $('#sizeOnly').checked = false;
+  const saved = findSaved(text);
+  seenBefore = saved && saved.seen?.length ? new Set(saved.seen) : null;
   grid.innerHTML = '';
   empty.hidden = true;
+  $('#refine').hidden = true;
   $('#status').hidden = false;
   $('#results').hidden = false;
   $('#resultsTitle').textContent = 'Searching shops…';
   $('#understood').innerHTML = '';
   $('#shops').innerHTML = shopList.map(s =>
     `<span class="shop loading" data-id="${esc(s.id)}"><span class="dot"></span><b>${esc(s.name)}</b><span class="t">checking…</span></span>`).join('');
+  syncSaveBtn();
   go.disabled = true;
 
   try {
@@ -95,16 +176,24 @@ async function search(text) {
 }
 
 function handle(ev) {
-  if (ev.type === 'parsed') showUnderstood(ev.parsed);
+  if (ev.type === 'parsed') {
+    current.parsed = ev.parsed;
+    wantedSize = !!ev.parsed.size;
+    $('#sizeOnlyWrap').hidden = !wantedSize;
+    showUnderstood(ev.parsed);
+  }
   if (ev.type === 'shop') {
     if (ev.skipped) setShop(ev.shop, 'skip', ev.skipped);
     else if (ev.ok) setShop(ev.shop, 'done', ev.cards.length ? `${ev.cards.length} found` : 'nothing suitable');
-    else setShop(ev.shop, 'fail', "couldn't reach");
+    else setShop(ev.shop, 'fail', /too slow/.test(ev.error || '') ? 'too slow' : "couldn't reach");
+    for (const c of ev.cards) c.isNew = !!(seenBefore && !seenBefore.has(c.url));
     cards.push(...ev.cards);
     render();
   }
   if (ev.type === 'done') {
-    if (ev.note) { $('#shops').innerHTML = ''; empty.hidden = false; empty.textContent = ev.note; $('#resultsTitle').textContent = ''; return; }
+    if (ev.note) { $('#shops').innerHTML = ''; empty.hidden = false; empty.textContent = ev.note; $('#resultsTitle').textContent = ''; $('#saveBtn').hidden = true; current = null; return; }
+    current.done = true;
+    updateSavedAfterRun();
     render(true);
   }
 }
@@ -120,54 +209,75 @@ function sizeBadge(c) {
   return '';
 }
 
+function shopLink(c) {
+  return `/go?s=${encodeURIComponent(c.shopId)}&p=${encodeURIComponent(c.price)}&u=${encodeURIComponent(c.url)}`;
+}
+
+function renderShopFilter() {
+  const counts = new Map();
+  for (const c of cards) counts.set(c.shop, (counts.get(c.shop) || 0) + 1);
+  if (counts.size < 2) { $('#shopFilter').innerHTML = ''; return; }
+  const names = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a));
+  $('#shopFilter').innerHTML = (hiddenShops.size ? '<button type="button" class="all" data-shop="*">All shops</button>' : '')
+    + names.map(n => `<button type="button" data-shop="${esc(n)}" class="${hiddenShops.has(n) ? 'off' : ''}" aria-pressed="${!hiddenShops.has(n)}">${esc(n)}<span class="n">${counts.get(n)}</span></button>`).join('');
+}
+
 function render(final) {
   const mode = $('#sort').value;
-  const list = [...cards];
+  const sizeOnly = wantedSize && $('#sizeOnly').checked;
+  let list = cards.filter(c => !hiddenShops.has(c.shop) && (!sizeOnly || (c.size.status === 'in_stock' && c.size.match === 'exact')));
   if (mode === 'low') list.sort((a, b) => a.price - b.price);
   else if (mode === 'high') list.sort((a, b) => b.price - a.price);
   else {
-    // best match: confirmed sizes first, then take turns between shops so one shop doesn't fill the top
-    list.sort((a, b) => a.rank - b.rank || a.price - b.price);
+    // best match: new items first, then confirmed sizes, taking turns between shops so one shop doesn't fill the top
+    list.sort((a, b) => (b.isNew - a.isNew) || a.rank - b.rank || a.price - b.price);
     const tiers = new Map();
     for (const c of list) {
-      const t = Math.floor(c.rank);
+      const t = `${c.isNew ? 0 : 1}|${Math.floor(c.rank)}`;
       if (!tiers.has(t)) tiers.set(t, new Map());
       const byShop = tiers.get(t);
       if (!byShop.has(c.shop)) byShop.set(c.shop, []);
       byShop.get(c.shop).push(c);
     }
-    list.length = 0;
+    list = [];
     for (const byShop of tiers.values()) {
       const queues = [...byShop.values()];
-      while (queues.some(q => q.length)) for (const q of queues) if (q.length) list.push(q.shift());
+      while (queues.some(x => x.length)) for (const x of queues) if (x.length) list.push(x.shift());
     }
   }
 
+  $('#refine').hidden = !cards.length;
+  renderShopFilter();
   const shops = new Set(list.map(c => c.shop)).size;
+  const newCount = list.filter(c => c.isNew).length;
   $('#resultsTitle').textContent = list.length
-    ? `${list.length} match${list.length === 1 ? '' : 'es'} from ${shops} shop${shops === 1 ? '' : 's'}${final ? '' : ' so far…'}`
-    : (final ? 'No matches' : 'Searching shops…');
+    ? `${list.length} match${list.length === 1 ? '' : 'es'} from ${shops} shop${shops === 1 ? '' : 's'}${newCount ? ` · ${newCount} new` : ''}${final ? '' : ' so far…'}`
+    : (final ? (cards.length ? 'No matches with these filters' : 'No matches') : 'Searching shops…');
+  empty.hidden = !(final && !list.length);
   if (final && !list.length) {
-    empty.hidden = false;
-    empty.textContent = 'None of the shops had something matching all of that right now. Try a higher budget, a different colour, or leave the size out.';
+    empty.textContent = cards.length
+      ? 'Nothing left after your filters. Turn some shops back on or untick "only where my size is confirmed".'
+      : 'None of the shops had something matching all of that right now. Try a higher budget, a different colour, or leave the size out.';
   }
 
   grid.innerHTML = list.map(c => `
     <article class="card">
-      <a class="pic" href="${esc(c.url)}" target="_blank" rel="noopener">
+      <a class="pic" href="${esc(shopLink(c))}" target="_blank" rel="noopener">
         ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:'No photo'}))">` : '<span class="noimg">No photo</span>'}
         <span class="shopname">${esc(c.shop)}</span>
+        ${c.isNew ? '<span class="newtag">NEW</span>' : ''}
       </a>
       <div class="body">
         <h3 class="title">${esc(c.title)}</h3>
-        <div class="price">${money(c.price)}</div>
+        <div class="price">${money(c.price)}${c.wasPrice && c.wasPrice > c.price ? `<span class="was">${money(c.wasPrice)}</span>` : ''}</div>
         ${sizeBadge(c)}
         ${c.size.labels?.length && c.size.status === 'in_stock' ? `<div class="sizes">In stock: ${esc(c.size.labels.slice(0, 4).join(' · '))}</div>` : ''}
-        <a class="go" href="${esc(c.url)}" target="_blank" rel="noopener">View at ${esc(c.shop)} ↗</a>
+        <a class="go" href="${esc(shopLink(c))}" target="_blank" rel="noopener">View at ${esc(c.shop)} ↗</a>
       </div>
     </article>`).join('');
 }
 
+renderSaved();
 const start = new URLSearchParams(location.search).get('q');
 if (start) {
   q.value = start;

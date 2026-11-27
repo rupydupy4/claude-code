@@ -1,6 +1,20 @@
 // Checks a product against the shopper's request and builds the result card.
-import { ITEMS } from './parse.js';
+import { ITEMS, STYLES, SOFT_STYLES, COLOUR_FAMILY } from './parse.js';
+
+// "beige" also matches stone / sand / natural... as shops name them
+export function colourRegex(colour) {
+  const words = COLOUR_FAMILY[colour] || [colour];
+  return new RegExp(`\\b(${words.map(w => w.replace(/[- ]/g, '[- ]?')).join('|')})\\b`, 'i');
+}
 import { evaluateSize, matchSize } from './sizes.js';
+
+// Words a product must contain for the request's item (or the unknown-item keyword).
+function wantedWords(req) {
+  if (req.item) return itemWords(req.item);
+  if (req.keyword) return [req.keyword];
+  return [];
+}
+const styleWords = s => STYLES[s] || [s];
 
 const OPPOSITE = {
   men: /\b(women|womens|women's|ladies|maternity|girls?)\b|\/womens?\//i,
@@ -21,8 +35,9 @@ const has = (text, word) => new RegExp(`\\b${word.replace(/[-]/g, '[- ]?')}`, 'i
 export function linkScore(url, req) {
   const s = decodeURIComponent(url).toLowerCase().replace(/[-_/]+/g, ' ');
   let score = 0;
-  if (req.colour && has(s, req.colour)) score += 2;
-  if (itemWords(req.item).some(w => has(s, w))) score += 3;
+  if (req.colour && colourRegex(req.colour).test(s)) score += 2;
+  if (wantedWords(req).some(w => has(s, w))) score += 3;
+  for (const st of req.styles || []) if (styleWords(st).some(w => has(s, w))) score += 1.5;
   if (req.gender && OPPOSITE[req.gender].test(' ' + s + ' ')) score -= 6;
   if (KIDS.test(s) && !KIDS.test(req.raw || '')) score -= 4;
   return score;
@@ -34,12 +49,20 @@ const RANK = { in_stock: 0, any: 0, listed: 1, unknown: 2 };
 export function judge(p, req, shop) {
   if (!p || !p.title) return { reject: 'unreadable' };
   const text = `${p.title} ${p.url} ${p.category || ''}`;
-  if (req.item && !itemWords(req.item).some(w => has(text, w))) return { reject: 'item' };
+  const wanted = wantedWords(req);
+  if (wanted.length && !wanted.some(w => has(text, w))) return { reject: 'item' };
   // specialist versions only when asked for ("pyjama trousers", "ski trousers"...)
   const special = EXCLUDE[req.item];
   if (special) {
     const hit = special.find(w => has(p.title, w));
     if (hit && !has(req.raw || '', hit)) return { reject: 'item' };
+  }
+  // style words asked for ("linen", "wide leg", "sequin") must be there; looser ones ("smart", "slim") only rank
+  let styleBonus = 0;
+  for (const st of req.styles || []) {
+    const ok = styleWords(st).some(w => has(text, w));
+    if (SOFT_STYLES.has(st)) { if (ok) styleBonus += 0.2; }
+    else if (!ok) return { reject: 'style' };
   }
   if (req.gender && OPPOSITE[req.gender].test(' ' + p.title + ' ' + p.url + ' ')) return { reject: 'gender' };
   if (KIDS.test(p.title) && !KIDS.test(req.raw || '')) return { reject: 'kids' };
@@ -49,7 +72,7 @@ export function judge(p, req, shop) {
   let image = p.image;
   let url = p.url;
   if (req.colour) {
-    const wantC = new RegExp(`\\b${req.colour}\\b`, 'i');
+    const wantC = colourRegex(req.colour);
     const coloured = variants.filter(v => v.colour);
     if (coloured.length) {
       const hits = coloured.filter(v => wantC.test(v.colour));
@@ -99,7 +122,7 @@ export function judge(p, req, shop) {
       price,
       wasPrice: p.wasPrice || null,
       size: { status: size.status, match: size.match || null, labels: size.labels || [] },
-      rank: (RANK[size.status] ?? 3) + (size.match === 'approx' ? 0.5 : 0),
+      rank: (RANK[size.status] ?? 3) + (size.match === 'approx' ? 0.5 : 0) - Math.min(styleBonus, 0.4),
     },
   };
 }

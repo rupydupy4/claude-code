@@ -1,72 +1,173 @@
 // Turns a plain-English request into search filters.
-// "black trousers, 38 waist, English shop, no more than £50"
-//   -> { colour: 'black', item: 'trousers', size: {kind:'waist', value:38}, maxPrice: 50 }
+// "black linen trousers, 38 waist, English shop, no more than £50"
+//   -> { colour: 'black', item: 'trousers', styles: ['linen'], size: {kind:'waist', value:38}, maxPrice: 50 }
 
-const COLOURS = ['black', 'navy', 'blue', 'grey', 'gray', 'charcoal', 'white', 'cream', 'ecru', 'beige', 'stone',
-  'khaki', 'green', 'olive', 'brown', 'tan', 'camel', 'red', 'burgundy', 'pink', 'purple', 'yellow', 'orange', 'gold', 'silver'];
-const COLOUR_ALIASES = { gray: 'grey' };
+const COLOURS = ['black', 'navy', 'blue', 'grey', 'gray', 'charcoal', 'white', 'cream', 'ivory', 'ecru', 'beige', 'stone',
+  'khaki', 'green', 'olive', 'brown', 'tan', 'camel', 'chocolate', 'red', 'burgundy', 'pink', 'purple', 'lilac', 'yellow',
+  'orange', 'gold', 'silver', 'teal', 'denim blue', 'multi'];
+const COLOUR_ALIASES = { gray: 'grey', ivory: 'cream', 'denim blue': 'blue' };
+
+// The names shops use for each colour ("beige" trousers are usually called stone, sand or natural).
+export const COLOUR_FAMILY = {
+  black: ['black', 'jet', 'onyx'],
+  navy: ['navy', 'midnight', 'dark blue', 'ink'],
+  blue: ['blue', 'cobalt', 'indigo', 'sky', 'cornflower', 'teal', 'mid wash', 'light wash'],
+  grey: ['grey', 'gray', 'charcoal', 'marl', 'slate', 'graphite'],
+  charcoal: ['charcoal', 'dark grey', 'graphite'],
+  white: ['white', 'off white', 'off-white', 'optic'],
+  cream: ['cream', 'ivory', 'ecru', 'off white', 'off-white', 'oatmeal', 'vanilla'],
+  ecru: ['ecru', 'cream', 'natural', 'oatmeal'],
+  beige: ['beige', 'stone', 'sand', 'natural', 'oatmeal', 'taupe', 'putty', 'neutral', 'ecru', 'biscuit', 'khaki'],
+  stone: ['stone', 'sand', 'beige', 'natural', 'putty'],
+  khaki: ['khaki', 'olive', 'sage', 'military', 'army'],
+  green: ['green', 'olive', 'khaki', 'sage', 'forest', 'bottle', 'emerald', 'mint'],
+  olive: ['olive', 'khaki', 'sage'],
+  brown: ['brown', 'chocolate', 'tan', 'camel', 'coffee', 'mocha', 'chestnut', 'tobacco', 'rust'],
+  tan: ['tan', 'camel', 'cognac', 'caramel'],
+  camel: ['camel', 'tan', 'caramel'],
+  chocolate: ['chocolate', 'dark brown'],
+  red: ['red', 'scarlet', 'crimson', 'cherry'],
+  burgundy: ['burgundy', 'wine', 'oxblood', 'maroon', 'berry', 'plum'],
+  pink: ['pink', 'rose', 'blush', 'fuchsia', 'coral'],
+  purple: ['purple', 'lilac', 'lavender', 'plum', 'violet'],
+  lilac: ['lilac', 'lavender'],
+  yellow: ['yellow', 'mustard', 'lemon', 'ochre'],
+  orange: ['orange', 'rust', 'burnt orange', 'terracotta'],
+  gold: ['gold'], silver: ['silver'], teal: ['teal'], multi: ['multi', 'print', 'pattern'],
+};
 
 // item -> words that count as that item in a product title
 export const ITEMS = {
   trousers: ['trouser', 'chino', 'cargo', 'slacks', 'pants'],
   jeans: ['jean', 'denim'],
   chinos: ['chino'],
-  joggers: ['jogger', 'jogging bottom', 'track pant', 'sweatpant'],
+  joggers: ['jogger', 'jogging bottom', 'track pant', 'sweatpant', 'trackie'],
+  leggings: ['legging'],
   shorts: ['short'],
+  skirt: ['skirt'],
+  dress: ['dress', 'gown'],
+  jumpsuit: ['jumpsuit', 'playsuit', 'romper'],
   shirt: ['shirt'],
   't-shirt': ['t-shirt', 'tee'],
+  polo: ['polo'],
+  top: ['top', 'blouse', 'cami', 'bodysuit'],
   jumper: ['jumper', 'sweater', 'knit', 'cardigan'],
+  cardigan: ['cardigan'],
   hoodie: ['hoodie', 'hooded'],
   sweatshirt: ['sweatshirt'],
-  jacket: ['jacket'],
-  coat: ['coat', 'parka'],
+  jacket: ['jacket', 'bomber', 'overshirt'],
+  coat: ['coat', 'parka', 'mac', 'trench', 'puffer'],
+  gilet: ['gilet', 'vest'],
   blazer: ['blazer'],
   suit: ['suit'],
-  dress: ['dress'],
-  skirt: ['skirt'],
-  top: ['top', 'blouse'],
+  waistcoat: ['waistcoat'],
+  pyjamas: ['pyjama', 'pj', 'nightwear'],
+  swimwear: ['swim', 'bikini', 'trunk'],
+  socks: ['sock'],
+  underwear: ['boxer', 'brief', 'trunk', 'knicker', 'underwear'],
   trainers: ['trainer', 'sneaker'],
-  shoes: ['shoe', 'loafer', 'brogue', 'derby', 'oxford'],
+  shoes: ['shoe', 'loafer', 'brogue', 'derby', 'oxford', 'heel', 'pump', 'flat'],
   boots: ['boot'],
+  sandals: ['sandal', 'slider', 'flip flop'],
+  bag: ['bag', 'tote', 'backpack', 'rucksack'],
+  hat: ['hat', 'beanie', 'cap'],
+  scarf: ['scarf'],
+  gloves: ['glove'],
+  belt: ['belt'],
+  tie: ['tie'],
 };
 const ITEM_WORDS = {
   trouser: 'trousers', trousers: 'trousers', pants: 'trousers', slacks: 'trousers',
   jean: 'jeans', jeans: 'jeans', chino: 'chinos', chinos: 'chinos',
-  jogger: 'joggers', joggers: 'joggers', 'jogging bottoms': 'joggers', trackies: 'joggers', 'tracksuit bottoms': 'joggers',
-  shorts: 'shorts', shirt: 'shirt', shirts: 'shirt', 't-shirt': 't-shirt', tshirt: 't-shirt', 't shirt': 't-shirt', tee: 't-shirt',
-  jumper: 'jumper', jumpers: 'jumper', sweater: 'jumper', hoodie: 'hoodie', hoody: 'hoodie', sweatshirt: 'sweatshirt',
-  jacket: 'jacket', jackets: 'jacket', coat: 'coat', coats: 'coat', blazer: 'blazer', suit: 'suit',
-  dress: 'dress', dresses: 'dress', skirt: 'skirt', top: 'top', tops: 'top', blouse: 'top',
-  trainers: 'trainers', sneakers: 'trainers', shoes: 'shoes', boots: 'boots',
+  jogger: 'joggers', joggers: 'joggers', 'jogging bottoms': 'joggers', trackies: 'joggers', 'tracksuit bottoms': 'joggers', sweatpants: 'joggers',
+  leggings: 'leggings', shorts: 'shorts', skirt: 'skirt', skirts: 'skirt',
+  dress: 'dress', dresses: 'dress', gown: 'dress', ballgown: 'dress', 'ball gown': 'dress',
+  jumpsuit: 'jumpsuit', playsuit: 'jumpsuit',
+  shirt: 'shirt', shirts: 'shirt', 't-shirt': 't-shirt', tshirt: 't-shirt', 't shirt': 't-shirt', tee: 't-shirt', tees: 't-shirt',
+  polo: 'polo', 'polo shirt': 'polo', top: 'top', tops: 'top', blouse: 'top', blouses: 'top',
+  jumper: 'jumper', jumpers: 'jumper', sweater: 'jumper', knitwear: 'jumper', cardigan: 'cardigan', cardi: 'cardigan',
+  hoodie: 'hoodie', hoodies: 'hoodie', hoody: 'hoodie', sweatshirt: 'sweatshirt',
+  jacket: 'jacket', jackets: 'jacket', bomber: 'jacket', coat: 'coat', coats: 'coat', parka: 'coat', raincoat: 'coat', mac: 'coat',
+  trench: 'coat', 'puffer jacket': 'coat', puffer: 'coat', gilet: 'gilet', blazer: 'blazer', suit: 'suit', suits: 'suit',
+  waistcoat: 'waistcoat', pyjamas: 'pyjamas', pjs: 'pyjamas', pajamas: 'pyjamas',
+  swimsuit: 'swimwear', bikini: 'swimwear', 'swim shorts': 'swimwear', swimwear: 'swimwear', trunks: 'swimwear',
+  socks: 'socks', boxers: 'underwear', briefs: 'underwear', underwear: 'underwear',
+  trainers: 'trainers', sneakers: 'trainers', shoes: 'shoes', loafers: 'shoes', heels: 'shoes', brogues: 'shoes',
+  boots: 'boots', sandals: 'sandals', sliders: 'sandals', bag: 'bag', handbag: 'bag', backpack: 'bag',
+  hat: 'hat', beanie: 'hat', cap: 'hat', scarf: 'scarf', gloves: 'gloves', belt: 'belt', tie: 'tie',
 };
 
+// Style words: when asked for, results must have them (e.g. "linen trousers" -> only linen).
+// key -> words that count in a product name/address
+export const STYLES = {
+  linen: ['linen'], cotton: ['cotton'], wool: ['wool', 'merino'], cashmere: ['cashmere'], leather: ['leather'],
+  'faux leather': ['faux leather', 'pu'], suede: ['suede'], velvet: ['velvet'], corduroy: ['corduroy', 'cord'],
+  satin: ['satin'], silk: ['silk'], sequin: ['sequin'], denim: ['denim'], fleece: ['fleece'], knitted: ['knit'],
+  'wide leg': ['wide leg', 'wide-leg', 'wide'], slim: ['slim'], skinny: ['skinny'], straight: ['straight'],
+  tapered: ['tapered'], relaxed: ['relaxed', 'loose'], bootcut: ['bootcut'], flared: ['flare'], cargo: ['cargo'],
+  'high waisted': ['high waist', 'high-waist', 'high rise'], cropped: ['crop'], pleated: ['pleat'], oversized: ['oversized'],
+  hooded: ['hood'], waterproof: ['waterproof'], padded: ['padded', 'puffer', 'quilted'], maxi: ['maxi'], midi: ['midi'],
+  mini: ['mini'], floral: ['floral'], striped: ['stripe'], checked: ['check'], tailored: ['tailored', 'suit'],
+  stretch: ['stretch'], 'short sleeve': ['short sleeve', 'short-sleeve'], 'long sleeve': ['long sleeve', 'long-sleeve'],
+  formal: ['formal', 'smart', 'suit', 'tailored'], dinner: ['dinner'],
+};
+const STYLE_ALIASES = { cords: 'corduroy', cord: 'corduroy', 'wide-leg': 'wide leg', 'high waist': 'high waisted', 'high-waisted': 'high waisted', flares: 'flared', flare: 'flared', smart: 'formal', stripy: 'striped', stripes: 'striped' };
+// These describe the look but shops often leave them out of product names: they rank results, they don't filter them.
+export const SOFT_STYLES = new Set(['formal', 'tailored', 'stretch', 'slim', 'straight', 'relaxed', 'tapered', 'oversized']);
+
+const STOP = new Set(('i im id would like want wanted need looking look for find get buy buying some a an the pair pairs of one two please ' +
+  'from in at on with and or to my me shop shops store online uk english british england cheap new nice good decent ' +
+  'size sized waist leg length under below less than no more max maximum spend budget up around about pounds quid gbp ' +
+  'mens men womens women ladies lady male female gents his her him them it that this which is are be can could should').split(' '));
+
 export function parseRequest(text) {
-  const raw = String(text || '').trim();
+  const raw = String(text || '').trim().slice(0, 300);
   const t = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' ';
-  const out = { raw, colour: null, item: null, size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
+  const out = { raw, colour: null, item: null, keyword: null, styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
 
   // price
-  let m = t.match(/between\s*£?\s*(\d+(?:\.\d+)?)\s*(?:and|-|to)\s*£?\s*(\d+(?:\.\d+)?)/);
+  const P = '(\\d+(?:\\.\\d{1,2})?)';
+  let m = t.match(new RegExp(`between\\s*£?\\s*${P}\\s*(?:and|-|to)\\s*£?\\s*${P}`)) || t.match(new RegExp(`£\\s*${P}\\s*(?:-|to)\\s*£?\\s*${P}`));
   if (m) { out.minPrice = +m[1]; out.maxPrice = +m[2]; }
   else {
-    m = t.match(/(?:under|below|less than|no more than|not more than|max(?:imum)?(?: of)?|up to|within|budget(?: of| is)?|spend(?: no more than| up to| at most)?|at most|<)\s*£\s*(\d+(?:\.\d+)?)/)
-      || t.match(/(?:under|below|less than|no more than|max(?:imum)?|up to|budget(?: of)?|at most)\s*(\d+(?:\.\d+)?)\s*(?:pounds|quid|gbp)/)
-      || t.match(/£\s*(\d+(?:\.\d+)?)/)
-      || t.match(/(\d+(?:\.\d+)?)\s*(?:pounds|quid|gbp)\b/);
+    m = t.match(new RegExp(`(?:under|below|less than|no more than|not more than|max(?:imum)?(?: of)?|up to|within|budget(?: of| is)?|spend(?: no more than| up to| at most| max)?|at most|<)\\s*£\\s*${P}`))
+      || t.match(new RegExp(`(?:under|below|less than|no more than|max(?:imum)?|up to|budget(?: of)?|at most)\\s*${P}\\s*(?:pounds|quid|gbp|£)?`))
+      || t.match(new RegExp(`£\\s*${P}`))
+      || t.match(new RegExp(`${P}\\s*(?:pounds|quid|gbp)\\b`));
     if (m) out.maxPrice = +m[1];
+    m = t.match(new RegExp(`(?:over|above|more than|at least|from)\\s*£\\s*${P}`));
+    if (m && +m[1] !== out.maxPrice) out.minPrice = +m[1];
   }
 
   // gender
-  if (/\b(women|womens|women's|ladies|lady's|female|her)\b/.test(t)) out.gender = 'women';
-  else if (/\b(men|mens|men's|male|gents|him)\b/.test(t)) out.gender = 'men';
+  if (/\b(women|womens|women's|ladies|lady's|female|her|girlfriend|wife|mum)\b/.test(t)) out.gender = 'women';
+  else if (/\b(men|mens|men's|male|gents|him|boyfriend|husband|dad)\b/.test(t)) out.gender = 'men';
 
-  // colour
-  for (const c of COLOURS) if (new RegExp(`\\b${c}\\b`).test(t)) { out.colour = COLOUR_ALIASES[c] || c; break; }
+  // colour (two-word first)
+  for (const c of [...COLOURS].sort((a, b) => b.length - a.length)) {
+    if (new RegExp(`\\b${c}\\b`).test(t)) { out.colour = COLOUR_ALIASES[c] || c; break; }
+  }
 
   // item (longest phrase first)
   for (const w of Object.keys(ITEM_WORDS).sort((a, b) => b.length - a.length)) {
     if (new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`).test(t)) { out.item = ITEM_WORDS[w]; break; }
   }
+
+  // style words
+  const styleKeys = [...new Set([...Object.keys(STYLES), ...Object.keys(STYLE_ALIASES)])].sort((a, b) => b.length - a.length);
+  let rest = t;
+  for (const s of styleKeys) {
+    const re = new RegExp(`\\b${s.replace(/[- ]/g, '[- ]?')}s?\\b`);
+    if (re.test(rest)) {
+      const key = STYLE_ALIASES[s] || s;
+      // "cargo trousers": cargo is part of the item words already, still fine to require
+      if (!out.styles.includes(key)) out.styles.push(key);
+      rest = rest.replace(re, ' ');
+    }
+  }
+  // "denim" on its own means jeans; don't also require it as a style then
+  if (out.item === 'jeans') out.styles = out.styles.filter(s => s !== 'denim');
+  if (out.item === 'chinos' || out.item === 'trousers') out.styles = out.styles.filter(s => s !== 'cargo' || /\bcargo\b/.test(t));
 
   // size
   m = t.match(/(\d{2})\s*(?:"|''|inch(?:es)?|in)?\s*waist/) || t.match(/waist(?: size)?(?: of)?\s*(\d{2})/) || t.match(/\bw\s?(\d{2})\b/);
@@ -75,12 +176,12 @@ export function parseRequest(text) {
     m = t.match(/\bsize\s*(xxs|xs|s|m|l|xl|xxl|2xl|3xl|4xl|small|medium|large|extra large|x-large)\b/)
       || t.match(/\b(xxs|xs|xl|xxl|2xl|3xl|4xl|small|medium|large|extra large|x-large)\b/);
     if (m) {
-      const map = { small: 'S', medium: 'M', large: 'L', 'extra large': 'XL', 'x-large': 'XL', '2xl': 'XXL' };
+      const map = { s: 'S', m: 'M', l: 'L', small: 'S', medium: 'M', large: 'L', 'extra large': 'XL', 'x-large': 'XL', '2xl': 'XXL' };
       out.size = { kind: 'letter', value: map[m[1]] || m[1].toUpperCase() };
     }
   }
   if (!out.size) {
-    m = t.match(/\bsize\s*(?:uk\s*)?(\d{1,2})\b/);
+    m = t.match(/\b(?:size|uk)\s*(\d{1,2}(?:\.5)?)\b/);
     if (m) {
       const n = +m[1];
       const legwear = ['trousers', 'jeans', 'chinos', 'shorts'].includes(out.item);
@@ -88,11 +189,32 @@ export function parseRequest(text) {
     }
   }
 
+  // Unknown item: use the last meaningful word as what to look for ("red sequin ballgown" is known; "kilt" isn't)
+  if (!out.item) {
+    const words = rest.replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w)
+      && !COLOURS.includes(w) && !/^(xx?s|xx?l|small|medium|large)$/.test(w));
+    if (words.length) out.keyword = words[words.length - 1].replace(/(?<=[^s])s$/, '');
+  }
+
   // Waist sizes in inches are menswear sizing in UK shops.
   if (!out.gender && out.size?.kind === 'waist') { out.gender = 'men'; out.genderGuessed = true; }
 
   if (/\b(english|british|uk|england)\b/.test(t)) out.extras.push('UK shops');
   return out;
+}
+
+// The words to type into a shop's own search box.
+export function searchText(req, { gender = true } = {}) {
+  return [
+    gender && req.gender === 'men' ? 'mens' : gender && req.gender === 'women' ? 'womens' : '',
+    req.colour,
+    ...(req.styles || []).filter(s => !SOFT_STYLES.has(s)),
+    req.item || req.keyword || '',
+  ].filter(Boolean).join(' ');
+}
+
+export function hasSomethingToFind(req) {
+  return !!(req.item || req.keyword || req.colour);
 }
 
 export function describeSize(size) {

@@ -21,6 +21,19 @@ Then open http://localhost:8797 (or double-click `start.bat` on Windows).
 Six shops are read through a background browser. ShopScout uses the Microsoft Edge that comes with Windows
 (set `SHOPSCOUT_BROWSER=chrome` to use Google Chrome instead, or `SHOPSCOUT_NO_BROWSER=1` to skip those shops).
 
+## What shoppers can do
+
+- Ask in their own words: item, colour, size (waist, S/M/L, dress or shoe size), budget ("under £50",
+  "40 quid", "between £20 and £40"), men's or women's, and style words like linen, wide leg, sequin or
+  corduroy (results must have those). Colours match the names shops use ("beige" finds stone, sand, natural).
+  Items it doesn't know are searched by name ("tartan kilt").
+- Filter results by shop, or to "only where my size is confirmed"; sort by best match or price.
+- Save searches on their phone; when they run one again, anything new is tagged **NEW** and shown first.
+- "View at shop" buttons go through `/go`, which counts the click and forwards to the product (through the
+  shop's affiliate link if you've added one). It only ever forwards to that shop's own website.
+
+Run `npm test` for the automated tests (request reading, matching, admin sign-in, click links).
+
 ## Admin dashboard
 
 Open http://localhost:8797/admin. On first start ShopScout creates a random admin password and saves it in
@@ -31,6 +44,8 @@ Open http://localhost:8797/admin. On first start ShopScout creates a random admi
 - **Shops**: every shop's health (working / unreliable / failing), success rate, speed and matches; switch
   shops on or off; test one shop or all of them.
 - **Searches**: what people asked for, how ShopScout understood it, and how many results they got.
+- **Clicks & affiliate links**: which shops people go to, and an affiliate link per shop
+  (e.g. `https://www.awin1.com/cread.php?awinmid=...&awinaffid=...&ued={url}`) so clicks earn commission.
 - **Add a shop**: add a shop by its search address (and product link pattern, or pick "Shopify"), try it
   first, then add it. Added shops can be deleted again.
 
