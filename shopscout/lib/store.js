@@ -27,6 +27,12 @@ export function appendLine(name, obj) {
   appendFileSync(file, JSON.stringify(obj) + '\n');
 }
 
+export function replaceLines(name, objs) {
+  const file = join(DATA_DIR, name);
+  writeFileSync(`${file}.tmp`, objs.map(o => JSON.stringify(o)).join('\n') + (objs.length ? '\n' : ''));
+  renameSync(`${file}.tmp`, file);
+}
+
 export function readLines(name, { limit = 5000 } = {}) {
   try {
     const lines = readFileSync(join(DATA_DIR, name), 'utf8').trim().split('\n');

@@ -8,7 +8,9 @@ let context = null;
 
 async function getContext() {
   if (!browserPromise) {
-    browserPromise = chromium.launch({ channel: process.env.SHOPSCOUT_BROWSER || 'msedge' })
+    // Windows: the Edge that comes with it. Linux servers / Docker: SHOPSCOUT_BROWSER=chromium (Playwright's own).
+    const choice = process.env.SHOPSCOUT_BROWSER || (process.platform === 'win32' ? 'msedge' : 'chromium');
+    browserPromise = chromium.launch(choice === 'chromium' ? {} : { channel: choice })
       .then(async b => {
         context = await b.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', viewport: { width: 1366, height: 900 } });
         // Skip what we don't need (pictures, fonts, adverts, tracking, chat widgets):

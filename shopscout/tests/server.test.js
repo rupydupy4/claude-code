@@ -16,7 +16,7 @@ let proc;
 
 before(async () => {
   proc = spawn(process.execPath, [join(ROOT, 'server.js')], {
-    env: { ...process.env, PORT: String(PORT), SHOPSCOUT_DATA: DATA, SHOPSCOUT_NO_BROWSER: '1' }, stdio: 'pipe',
+    env: { ...process.env, PORT: String(PORT), SHOPSCOUT_DATA: DATA, SHOPSCOUT_NO_BROWSER: '1', SHOPSCOUT_NO_BACKGROUND: '1' }, stdio: 'pipe',
   });
   for (let i = 0; i < 50; i++) {
     try { await fetch(BASE + '/api/shops'); return; } catch { await new Promise(r => setTimeout(r, 100)); }
@@ -79,6 +79,59 @@ test('click links only forward to the shop they belong to', async () => {
   assert.equal(sneaky.status, 400);
   const js = await fetch(`${BASE}/go?s=mands&u=${encodeURIComponent('javascript:alert(1)')}`, { redirect: 'manual' });
   assert.equal(js.status, 400);
+});
+
+test('security headers and health check', async () => {
+  const r = await fetch(BASE + '/');
+  assert.match(r.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(r.headers.get('x-frame-options'), 'DENY');
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  const h = await (await fetch(BASE + '/healthz')).json();
+  assert.equal(h.ok, true);
+  for (const page of ['/account', '/privacy', '/terms', '/sw.js']) assert.equal((await fetch(BASE + page)).status, 200, page);
+  assert.equal((await fetch(BASE + '/toString')).status, 404);
+});
+
+test('shopper accounts over the API', async () => {
+  assert.equal((await fetch(BASE + '/api/account/saved')).status, 401);
+  const bad = await post('/api/account/signup', { email: 'x', password: 'longenough' });
+  assert.equal(bad.status, 400);
+  const res = await post('/api/account/signup', { email: 'test@example.com', password: 'longenough' });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('set-cookie'), /ss_user=[a-f0-9]{64}; HttpOnly/);
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const me = await (await fetch(BASE + '/api/account/me', { headers: { cookie } })).json();
+  assert.equal(me.signedIn, true);
+  assert.ok(me.pushKey.length > 40);
+
+  assert.equal((await post('/api/account/saved', { q: 'black trousers 38 waist', seen: ['https://a.example/1'] }, cookie)).status, 200);
+  await post('/api/account/saved/import', { items: [{ q: 'navy chinos' }, { q: 'black trousers 38 waist' }] }, cookie);
+  const { saved } = await (await fetch(BASE + '/api/account/saved', { headers: { cookie } })).json();
+  assert.deepEqual(saved.map(s => s.q).sort(), ['black trousers 38 waist', 'navy chinos']);
+
+  const exp = await fetch(BASE + '/api/account/export', { headers: { cookie } });
+  assert.match(exp.headers.get('content-disposition'), /attachment/);
+  const data = await exp.json();
+  assert.equal(data.email, 'test@example.com');
+  assert.ok(!JSON.stringify(data).includes('salt'));
+
+  // wrong password can't delete; right one can, and signs out
+  const delBad = await fetch(BASE + '/api/account', { method: 'DELETE', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'nope' }) });
+  assert.equal(delBad.status, 400);
+  const del = await fetch(BASE + '/api/account', { method: 'DELETE', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ password: 'longenough' }) });
+  assert.equal(del.status, 200);
+  assert.equal((await fetch(BASE + '/api/account/saved', { headers: { cookie } })).status, 401);
+});
+
+test('sign-ins survive a restart (sessions are saved)', async () => {
+  const cookie = (await post('/api/admin/login', { password: firstPassword() })).headers.get('set-cookie').split(';')[0];
+  proc.kill();
+  await new Promise(r => setTimeout(r, 300));
+  proc = spawn(process.execPath, [join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: String(PORT), SHOPSCOUT_DATA: DATA, SHOPSCOUT_NO_BROWSER: '1', SHOPSCOUT_NO_BACKGROUND: '1' }, stdio: 'pipe',
+  });
+  for (let i = 0; i < 50; i++) { try { await fetch(BASE + '/healthz'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
+  assert.equal((await fetch(BASE + '/api/admin/overview', { headers: { cookie } })).status, 200);
 });
 
 test('adding a shop is checked', async () => {

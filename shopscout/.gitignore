@@ -3,4 +3,5 @@ data/
 .claude/
 .env
 .env.*
+!.env.example
 *.log

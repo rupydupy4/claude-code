@@ -107,6 +107,14 @@ h1 span { color: var(--accent); }
 .card .go:hover { background: var(--accent); color: var(--accent-ink); }
 .empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); }
 
+/* header account link */
+.top-right { display: flex; align-items: center; gap: 14px; }
+.acct-link { color: var(--ink); text-decoration: none; font-weight: 700; font-size: 14px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; display: inline-flex; align-items: center; gap: 6px; }
+.acct-link:hover { border-color: var(--accent); color: var(--accent); }
+.acct-link .bubble { background: var(--accent); color: var(--accent-ink); border-radius: 999px; font-size: 11px; font-weight: 800; padding: 1px 7px; }
+.foot a { color: var(--muted); }
+.foot-links { display: block; margin-top: 8px; }
+
 /* save button */
 .save-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; }
 .save-btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }

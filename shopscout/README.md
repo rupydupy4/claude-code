@@ -32,7 +32,28 @@ Six shops are read through a background browser. ShopScout uses the Microsoft Ed
 - "View at shop" buttons go through `/go`, which counts the click and forwards to the product (through the
   shop's affiliate link if you've added one). It only ever forwards to that shop's own website.
 
-Run `npm test` for the automated tests (request reading, matching, admin sign-in, click links).
+- **Accounts** (`/account`): sign up with email and password; saved searches follow you to every device
+  (searches saved on a phone before signing up move into the account). Download your data or delete your
+  account at any time.
+- **Alerts**: saved searches are re-checked every 6 hours (`ALERT_HOURS`). New products go into
+  "New for you" on the account page (with a badge on the main page) and, once ShopScout is on https, as a
+  phone notification.
+
+Run `npm test` for the automated tests (27: request reading, matching, feeds, accounts, alerts, admin,
+click links, security headers).
+
+## Affiliate product feeds
+
+Shops that block automated visits (ASOS, Next, John Lewis…) can be added from their affiliate product feed:
+Admin → Add a shop → **Add a product feed**, paste the feed's download address (Awin CSV, gzip is fine).
+ShopScout imports it, refreshes it daily, searches it instantly, and sets the shop's affiliate link from the
+feed. Code: `lib/feeds.js`, `lib/csv.js`, `shops/feed.js`.
+
+## Going online
+
+See **DEPLOY.md**: a `Dockerfile` (with the background browser), `.env.example` for settings, and
+step-by-step hosting notes. Also: `/healthz` for the host's health check, per-person search limits, security
+headers, and `/privacy` and `/terms` pages (fill in your name and contact email in the highlighted parts).
 
 ## Admin dashboard
 

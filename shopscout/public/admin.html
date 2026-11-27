@@ -53,6 +53,7 @@
 
     <!-- overview -->
     <section data-panel="overview">
+      <div class="banner bad" id="failBanner" hidden></div>
       <div class="tiles" id="searchTiles"></div>
       <div class="grid2">
         <div class="panel">
@@ -62,7 +63,18 @@
         <div class="panel">
           <h2>Shop health</h2>
           <div class="health" id="healthSummary"></div>
+          <p class="muted small" id="autoCheck"></p>
           <button type="button" class="ghost" id="testAllBtn2">Test all shops now</button>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="panel">
+          <h2>Shopper accounts</h2>
+          <p class="muted" id="acctNote"></p>
+        </div>
+        <div class="panel">
+          <h2>Alerts</h2>
+          <p class="muted" id="alertNote"></p>
         </div>
       </div>
       <div class="grid2">
@@ -84,7 +96,7 @@
       <div class="panel subtle">
         <h2>Shops that refuse automated visits</h2>
         <p class="muted" id="blockedList"></p>
-        <p class="muted small">These need the shop's affiliate product feed (e.g. through Awin) to be added.</p>
+        <p class="muted small">These can be added with the shop's affiliate product feed: see <b>Add a shop → Add a product feed</b>.</p>
       </div>
     </section>
 
@@ -157,6 +169,39 @@
           <h2>Test results</h2>
           <p class="muted" id="tryNote">Press <b>Try it</b> to see what ShopScout finds at this shop before adding it.</p>
           <div class="minigrid" id="tryCards"></div>
+        </div>
+      </div>
+
+      <div class="grid2 top-align">
+        <form class="panel" id="feedForm">
+          <h2>Add a product feed</h2>
+          <p class="muted small">For shops that block ShopScout (ASOS, Next, John Lewis…). Join the shop's programme on an affiliate network such as Awin, create a product feed for it (CSV), and paste the feed's download address here. ShopScout imports it now and refreshes it every day. Your affiliate link is picked up from the feed automatically.</p>
+          <label>Shop name
+            <input name="name" maxlength="60" placeholder="Leave empty to use the name in the feed">
+          </label>
+          <label>Feed download address
+            <input name="url" required placeholder="https://productdata.awin.com/datafeed/download/apikey/…">
+            <span class="hint">It contains your private key, so it's only ever shown shortened.</span>
+          </label>
+          <label>Sells
+            <select name="sells">
+              <option value="">Men and women</option>
+              <option value="men">Menswear only</option>
+              <option value="women">Womenswear only</option>
+            </select>
+          </label>
+          <p class="error" id="feedErr" hidden></p>
+          <p class="ok-note" id="feedOk" hidden></p>
+          <div class="row"><button type="submit" class="primary" id="feedBtn">Import feed</button></div>
+        </form>
+        <div class="panel">
+          <h2>How feeds work</h2>
+          <ul class="muted small steps">
+            <li>Products in the feed are searched instantly, with no page reading, so they're fast and never blocked.</li>
+            <li>Sizes and stock come from the feed when the shop includes them; otherwise results say "check size on shop's site".</li>
+            <li>Feed shops appear in the <b>Shops</b> tab, where you can test, switch off, refresh or delete them.</li>
+            <li>Only products priced in pounds are imported.</li>
+          </ul>
         </div>
       </div>
     </section>

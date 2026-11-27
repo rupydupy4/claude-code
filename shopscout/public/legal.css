@@ -1,0 +1,10 @@
+.legal { max-width: 720px; padding-top: 24px; padding-bottom: 32px; }
+.legal h1 { font-size: 30px; letter-spacing: -.02em; margin: 0 0 4px; }
+.legal h2 { font-size: 18px; margin: 28px 0 8px; }
+.legal p, .legal li { color: var(--ink); line-height: 1.6; }
+.legal ul { padding-left: 20px; }
+.legal li { margin: 6px 0; }
+.legal a { color: var(--accent); }
+.updated { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
+/* details the owner still has to fill in */
+.fill { background: var(--warn-soft); color: var(--warn); padding: 0 4px; border-radius: 4px; font-weight: 600; }

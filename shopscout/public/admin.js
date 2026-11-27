@@ -112,6 +112,18 @@ async function loadOverview() {
   ].map(([k, n, l]) => `<div class="hcount"><span class="pill ${k}">${ICON[k]}${STATUS_LABEL[k]}</span><b>${n}</b></div>`).join('')
     + `<p class="muted small" style="grid-column:1/-1;margin:0">${h.enabled} of ${h.total} shops switched on.</p>`;
   rankList('#topItems', s.topItems); rankList('#topColours', s.topColours); rankList('#topSizes', s.topSizes);
+  // failing shops, automatic checks, accounts and alerts
+  $('#failBanner').hidden = !d.failingShops.length;
+  $('#failBanner').innerHTML = d.failingShops.length
+    ? `<b>${d.failingShops.length} shop${d.failingShops.length === 1 ? ' is' : 's are'} failing:</b> ${d.failingShops.map(f => esc(f.name)).join(', ')}. See the <b>Shops</b> tab → Problems.` : '';
+  const hc = d.healthcheck;
+  $('#autoCheck').textContent = hc.running ? 'Automatic check of every shop is running now…'
+    : hc.lastRun ? `Every shop is checked automatically once a day. Last check ${ago(hc.lastRun)}: ${hc.lastResult.ok} of ${hc.lastResult.total} working.`
+      : 'Every shop is checked automatically once a day (first check soon after the server starts).';
+  $('#acctNote').innerHTML = `<b>${d.accounts.users}</b> account${d.accounts.users === 1 ? '' : 's'} with <b>${d.accounts.savedSearches}</b> saved search${d.accounts.savedSearches === 1 ? '' : 'es'}.`;
+  const al = d.alerts;
+  $('#alertNote').innerHTML = `Saved searches are re-checked about every ${al.everyHours} hours. ${al.due} due now. `
+    + (al.lastTick ? `Last round ${ago(al.lastTick)}; ${al.lastNew} new product${al.lastNew === 1 ? '' : 's'} found for people since the server started.` : 'First round a minute after the server starts.');
   $('#blockedList').textContent = d.blocked.join(', ');
 }
 
@@ -177,6 +189,7 @@ function renderShops() {
         <span>Checked <b>${esc(ago(h.lastAt))}</b></span>
         <span>Clicks <b>${s.clicks.week}</b> this week</span>
         <span>Affiliate <button type="button" class="linkish" data-act="affiliate">${s.affiliate ? '<span class="aff-on">on</span> · change' : 'add link'}</button></span>
+        ${s.feed ? `<span>Feed <b>${s.feed.products.toLocaleString('en-GB')}</b> products, updated ${esc(ago(s.feed.lastImport))} <button type="button" class="linkish" data-act="refresh">refresh</button></span>` : ''}
       </div>
       <div class="acts">
         <button type="button" class="ghost small-btn" data-act="test">Test</button>
@@ -184,6 +197,7 @@ function renderShops() {
         <label class="switch" title="${s.enabled ? 'Switch off' : 'Switch on'}"><input type="checkbox" data-act="toggle" ${s.enabled ? 'checked' : ''} aria-label="Search ${esc(s.name)}"><span></span></label>
       </div>
       ${s.enabled && !h.lastOk && h.lastError ? `<div class="err">Last problem (${esc(ago(h.lastErrorAt))}): ${esc(h.lastError)}</div>` : ''}
+      ${s.feed?.error ? `<div class="err">Feed update failed: ${esc(s.feed.error)}</div>` : ''}
       ${r ? `<div class="result">${resultHtml(r)}</div>` : ''}
     </div>`;
   }).join('') : '<p class="empty-note">No shops here.</p>';
@@ -214,6 +228,11 @@ $('#shopList').addEventListener('click', async e => {
   const id = el.closest('.shop-row').dataset.id;
   const shop = shops.find(s => s.id === id);
   if (el.dataset.act === 'test') await testShop(id);
+  if (el.dataset.act === 'refresh') {
+    el.textContent = 'refreshing…';
+    try { const r = await api(`/feeds/${id}/refresh`, { body: {} }); if (r.error) alert(r.error); } catch (err) { alert(err.message); }
+    loadShops();
+  }
   if (el.dataset.act === 'affiliate') {
     const t = prompt(`Affiliate link for ${shop.name}.\nPaste the link from the affiliate network with {url} where the product address goes, e.g.\nhttps://www.awin1.com/cread.php?awinmid=1234&awinaffid=5678&ued={url}\n\nLeave empty to link straight to the shop.`, shop.affiliate || '');
     if (t === null) return;
@@ -221,7 +240,7 @@ $('#shopList').addEventListener('click', async e => {
     loadShops();
   }
   if (el.dataset.act === 'delete') {
-    if (!confirm(`Delete ${shop.name} from ShopScout? You can add it again later.`)) return;
+    if (!confirm(`Delete ${shop.name} from ShopScout${shop.feed ? ' (and its imported products)' : ''}? You can add it again later.`)) return;
     await api(`/shops/${id}`, { method: 'DELETE' });
     shopResults.delete(id);
     loadShops();
@@ -319,6 +338,20 @@ addForm.addEventListener('submit', async e => {
     $$('.tabs button').find(b => b.dataset.tab === 'shops').click();
     $$('#shopFilters button').forEach(x => x.classList.toggle('on', x.dataset.f === 'added'));
   } catch (err) { $('#addErr').textContent = err.message; $('#addErr').hidden = false; }
+});
+
+/* ---------- product feeds ---------- */
+$('#feedForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('#feedBtn'); btn.disabled = true; btn.textContent = 'Importing… (can take a minute)';
+  $('#feedErr').hidden = true; $('#feedOk').hidden = true;
+  try {
+    const r = await api('/feeds', { body: Object.fromEntries(new FormData(e.target)) });
+    e.target.reset();
+    $('#feedOk').textContent = `Imported ${r.count.toLocaleString('en-GB')} products for ${r.name} (${r.domain}).${r.affiliate ? ' Affiliate link set from the feed.' : ''}`;
+    $('#feedOk').hidden = false;
+  } catch (err) { $('#feedErr').textContent = err.message; $('#feedErr').hidden = false; }
+  btn.disabled = false; btn.textContent = 'Import feed';
 });
 
 start();

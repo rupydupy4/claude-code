@@ -14,12 +14,36 @@ const money = n => '£' + (Number.isInteger(n) ? n : n.toFixed(2));
 const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>';
 
-/* ---------- saved searches (kept on this device only) ---------- */
+/* ---------- saved searches: in the account when signed in, otherwise on this device ---------- */
 const SAVED_KEY = 'shopscout_saved_v1';
-function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } }
+let account = { signedIn: false };
+let serverSaved = [];
+function loadLocal() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || []; } catch { return []; } }
 function storeSaved(list) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 30))); } catch { /* private mode */ } }
+const loadSaved = () => (account.signedIn ? serverSaved : loadLocal());
 const norm = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const findSaved = text => loadSaved().find(s => norm(s.q) === norm(text));
+
+async function accountApi(path, opts = {}) {
+  const res = await fetch('/api/account' + path, {
+    method: opts.method || (opts.body ? 'POST' : 'GET'),
+    headers: opts.body ? { 'content-type': 'application/json' } : {},
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Something went wrong.');
+  return data;
+}
+
+async function loadAccount() {
+  try { account = await accountApi('/me'); } catch { account = { signedIn: false }; }
+  const link = $('#acctLink');
+  if (account.signedIn) {
+    link.innerHTML = 'My account' + (account.user.unread ? ` <span class="bubble" aria-label="${account.user.unread} new">${account.user.unread}</span>` : '');
+    try { serverSaved = (await accountApi('/saved')).saved; } catch { serverSaved = []; }
+  } else link.textContent = 'Sign in';
+  renderSaved(); syncSaveBtn();
+}
 
 function ago(t) {
   const s = Math.round((Date.now() - t) / 1000);
@@ -41,10 +65,14 @@ function renderSaved() {
       <button type="button" class="remove" data-i="${i}" aria-label="Remove saved search">×</button>
     </div>`).join('');
 }
-$('#savedList').addEventListener('click', e => {
+$('#savedList').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const list = loadSaved(); const s = list[+b.dataset.i]; if (!s) return;
-  if (b.classList.contains('remove')) { list.splice(+b.dataset.i, 1); storeSaved(list); renderSaved(); return; }
+  if (b.classList.contains('remove')) {
+    if (account.signedIn) { await accountApi(`/saved/${s.id}`, { method: 'DELETE' }).catch(() => {}); serverSaved = serverSaved.filter(x => x.id !== s.id); }
+    else { list.splice(+b.dataset.i, 1); storeSaved(list); }
+    renderSaved(); return;
+  }
   q.value = s.q; form.requestSubmit();
 });
 
@@ -54,17 +82,31 @@ function syncSaveBtn() {
   $('#saveBtn').setAttribute('aria-pressed', saved ? 'true' : 'false');
   $('#saveBtn span').textContent = saved ? 'Saved' : 'Save search';
 }
-$('#saveBtn').addEventListener('click', () => {
+$('#saveBtn').addEventListener('click', async () => {
   if (!current) return;
-  let list = loadSaved();
-  if (findSaved(current.text)) list = list.filter(s => norm(s.q) !== norm(current.text));
-  else list.unshift({ q: current.text, savedAt: Date.now(), lastRun: current.done ? Date.now() : null, lastCount: current.done ? cards.length : null, seen: cards.map(c => c.url).slice(0, 300) });
-  storeSaved(list); syncSaveBtn(); renderSaved();
+  const existing = findSaved(current.text);
+  if (account.signedIn) {
+    try {
+      if (existing) { await accountApi(`/saved/${existing.id}`, { method: 'DELETE' }); serverSaved = serverSaved.filter(s => s.id !== existing.id); }
+      else {
+        await accountApi('/saved', { body: { q: current.text, seen: current.done ? cards.map(c => c.url).slice(0, 500) : [] } });
+        serverSaved = (await accountApi('/saved')).saved;
+      }
+    } catch (err) { alert(err.message); }
+  } else {
+    let list = loadLocal();
+    if (existing) list = list.filter(s => norm(s.q) !== norm(current.text));
+    else list.unshift({ q: current.text, savedAt: Date.now(), lastRun: current.done ? Date.now() : null, lastCount: current.done ? cards.length : null, seen: cards.map(c => c.url).slice(0, 300) });
+    storeSaved(list);
+  }
+  syncSaveBtn(); renderSaved();
 });
 
 // after a saved search finishes: remember what was seen, so next time new items get a "New" tag
+// (for accounts the server does this itself)
 function updateSavedAfterRun() {
-  const list = loadSaved();
+  if (account.signedIn) { accountApi('/saved').then(d => { serverSaved = d.saved; }).catch(() => {}); return; }
+  const list = loadLocal();
   const s = list.find(x => norm(x.q) === norm(current.text));
   if (!s) return;
   s.lastRun = Date.now(); s.lastCount = cards.length;
@@ -139,7 +181,7 @@ async function search(text) {
   current = { text, parsed: null, done: false };
   hiddenShops.clear();
   $('#sizeOnly').checked = false;
-  const saved = findSaved(text);
+  const saved = account.signedIn ? null : findSaved(text); // signed in: the server tags new products
   seenBefore = saved && saved.seen?.length ? new Set(saved.seen) : null;
   grid.innerHTML = '';
   empty.hidden = true;
@@ -155,6 +197,12 @@ async function search(text) {
 
   try {
     const res = await fetch('/api/search?q=' + encodeURIComponent(text), { signal: controller.signal });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      $('#shops').innerHTML = ''; $('#resultsTitle').textContent = '';
+      empty.hidden = false; empty.textContent = d.error || 'Something went wrong. Please try again.';
+      return;
+    }
     const reader = res.body.getReader();
     const dec = new TextDecoder();
     let buf = '';
@@ -186,7 +234,7 @@ function handle(ev) {
     if (ev.skipped) setShop(ev.shop, 'skip', ev.skipped);
     else if (ev.ok) setShop(ev.shop, 'done', ev.cards.length ? `${ev.cards.length} found` : 'nothing suitable');
     else setShop(ev.shop, 'fail', /too slow/.test(ev.error || '') ? 'too slow' : "couldn't reach");
-    for (const c of ev.cards) c.isNew = !!(seenBefore && !seenBefore.has(c.url));
+    for (const c of ev.cards) c.isNew = seenBefore ? !seenBefore.has(c.url) : !!c.isNew;
     cards.push(...ev.cards);
     render();
   }
@@ -263,7 +311,7 @@ function render(final) {
   grid.innerHTML = list.map(c => `
     <article class="card">
       <a class="pic" href="${esc(shopLink(c))}" target="_blank" rel="noopener">
-        ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'noimg',textContent:'No photo'}))">` : '<span class="noimg">No photo</span>'}
+        ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.title)}" loading="lazy" referrerpolicy="no-referrer">` : '<span class="noimg">No photo</span>'}
         <span class="shopname">${esc(c.shop)}</span>
         ${c.isNew ? '<span class="newtag">NEW</span>' : ''}
       </a>
@@ -277,7 +325,14 @@ function render(final) {
     </article>`).join('');
 }
 
+// a product photo that won't load is replaced by a "No photo" label
+grid.addEventListener('error', e => {
+  if (e.target.tagName !== 'IMG') return;
+  e.target.replaceWith(Object.assign(document.createElement('span'), { className: 'noimg', textContent: 'No photo' }));
+}, true);
+
 renderSaved();
+loadAccount();
 const start = new URLSearchParams(location.search).get('q');
 if (start) {
   q.value = start;

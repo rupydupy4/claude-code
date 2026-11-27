@@ -3,11 +3,13 @@
 import { SHOPS as BUILTIN } from './index.js';
 import { genericShop } from './generic.js';
 import { shopifyShop } from './shopify.js';
+import { feedShop } from './feed.js';
 import { readJson, writeJson } from '../lib/store.js';
+import { downloadFeed, readFeed, storeProducts, loadProducts, deleteProducts } from '../lib/feeds.js';
 
 const SETTINGS = 'settings.json';
-let settings = readJson(SETTINGS, { disabled: [], custom: [], affiliate: {} });
-settings.disabled ||= []; settings.custom ||= []; settings.affiliate ||= {};
+let settings = readJson(SETTINGS, { disabled: [], custom: [], affiliate: {}, feeds: [] });
+settings.disabled ||= []; settings.custom ||= []; settings.affiliate ||= {}; settings.feeds ||= [];
 
 const save = () => writeJson(SETTINGS, settings);
 
@@ -16,7 +18,70 @@ export const KINDS = {
   shopify: 'Shopify (background browser)',
   cards: 'Result cards (background browser)',
   custom: 'Own reader',
+  feed: 'Affiliate product feed',
 };
+
+/* ---------- affiliate product feeds ---------- */
+const buildFeedShop = f => feedShop({ id: f.id, name: f.name, domain: f.domain, sells: f.sells || undefined, added: true, feed: true });
+let feedShops = settings.feeds.filter(f => f.domain).map(buildFeedShop);
+
+// Feed links contain a private key, so the dashboard only ever shows the start of it.
+export const maskUrl = u => { try { const x = new URL(u); return `${x.origin}${x.pathname.slice(0, 24)}…`; } catch { return '…'; } };
+
+export function feedInfo(id) {
+  const f = settings.feeds.find(x => x.id === id);
+  return f ? { name: f.name, url: maskUrl(f.url), lastImport: f.lastImport, count: f.count, error: f.error || null, products: loadProducts(id).length } : null;
+}
+
+async function importInto(f, text) {
+  const r = readFeed(text ?? await downloadFeed(f.url));
+  storeProducts(f.id, r.products);
+  f.domain = r.domain; f.count = r.products.length; f.lastImport = Date.now(); f.error = null;
+  if (!f.name || f.name === '(from feed)') f.name = r.merchant || r.domain;
+  if (r.affiliateTemplate && !settings.affiliate[f.id]) settings.affiliate[f.id] = r.affiliateTemplate;
+  return r;
+}
+
+// Add a feed from its download address (or, for testing, from feed text). Imports it straight away.
+export async function addFeed({ name, url, sells, text }) {
+  if (!text) { try { const u = new URL(String(url)); if (u.protocol !== 'https:' && u.protocol !== 'http:') throw 0; } catch { throw new Error('Paste the full feed download address (starting https://).'); } }
+  const f = { id: `f-${Date.now().toString(36)}`, name: String(name || '').trim().slice(0, 60) || '(from feed)', url: text ? 'local' : String(url).trim(), sells: ['men', 'women'].includes(sells) ? sells : null };
+  await importInto(f, text);
+  if (allShops().some(x => x.shop.domain === f.domain && !x.shop.feed)) {
+    // a live-read version of the same shop exists: keep both, the feed one is labelled
+    f.name = `${f.name} (feed)`;
+  }
+  settings.feeds.push(f);
+  feedShops.push(buildFeedShop(f));
+  save();
+  return f;
+}
+
+export async function refreshFeed(id) {
+  const f = settings.feeds.find(x => x.id === id);
+  if (!f || f.url === 'local') return null;
+  try { await importInto(f); }
+  catch (e) { f.error = e.message; f.lastImport = Date.now(); }
+  feedShops = settings.feeds.filter(x => x.domain).map(buildFeedShop);
+  save();
+  return f;
+}
+
+export function removeFeed(id) {
+  settings.feeds = settings.feeds.filter(f => f.id !== id);
+  feedShops = feedShops.filter(s => s.id !== id);
+  settings.disabled = settings.disabled.filter(x => x !== id);
+  delete settings.affiliate[id];
+  deleteProducts(id);
+  save();
+}
+
+export function startFeedRefresh() {
+  const DAY = 24 * 3600 * 1000;
+  setInterval(async () => {
+    for (const f of settings.feeds) if (f.url !== 'local' && (!f.lastImport || Date.now() - f.lastImport > DAY)) await refreshFeed(f.id).catch(() => {});
+  }, 3600 * 1000).unref();
+}
 
 // Validate and normalise a shop definition coming from the dashboard.
 export function cleanShopConfig(input) {
@@ -58,7 +123,7 @@ export function buildShop(c) {
 let customShops = settings.custom.map(c => { try { return buildShop(c); } catch { return null; } }).filter(Boolean);
 
 export function allShops() {
-  return [...BUILTIN, ...customShops].map(s => ({ shop: s, enabled: !settings.disabled.includes(s.id) }));
+  return [...BUILTIN, ...customShops, ...feedShops].map(s => ({ shop: s, enabled: !settings.disabled.includes(s.id) }));
 }
 
 export function activeShops() {

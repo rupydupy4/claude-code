@@ -10,6 +10,7 @@
     "try": "node test.js"
   },
   "dependencies": {
-    "playwright": "^1.49.1"
+    "playwright": "^1.49.1",
+    "web-push": "^3.6.7"
   }
 }

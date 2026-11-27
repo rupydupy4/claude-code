@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My ShopScout</title>
+  <meta name="description" content="Your saved searches and alerts on ShopScout.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" href="icon-192.png">
+  <meta name="theme-color" content="#c2410c">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="account.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="/" aria-label="ShopScout home">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9"/><path d="M21 21l7 7"/></svg>
+        ShopScout
+      </a>
+      <a class="top-link" href="/">Search</a>
+    </div>
+  </header>
+
+  <main class="wrap acct">
+    <!-- signed out -->
+    <section id="signedOut" hidden>
+      <div class="auth panel">
+        <div class="auth-tabs" role="tablist">
+          <button type="button" role="tab" data-mode="login" aria-selected="true">Sign in</button>
+          <button type="button" role="tab" data-mode="signup" aria-selected="false">Create account</button>
+        </div>
+        <form id="authForm" class="stack">
+          <label>Email <input type="email" name="email" autocomplete="email" required></label>
+          <label>Password <input type="password" name="password" autocomplete="current-password" minlength="8" required></label>
+          <p class="hint" id="pwHint" hidden>At least 8 characters.</p>
+          <p class="error" id="authErr" hidden></p>
+          <button type="submit" class="primary" id="authBtn">Sign in</button>
+        </form>
+        <p class="muted small">With an account your saved searches work on all your devices, and ShopScout checks them every few hours and tells you when something new turns up. <a href="/privacy">How we use your data</a>.</p>
+      </div>
+    </section>
+
+    <!-- signed in -->
+    <section id="signedIn" hidden>
+      <div class="acct-head">
+        <h1>My ShopScout</h1>
+        <span class="muted" id="whoami"></span>
+      </div>
+
+      <div class="panel" id="alertsPanel">
+        <div class="panel-head">
+          <h2>New for you</h2>
+          <button type="button" class="linkish" id="markRead" hidden>Mark all as seen</button>
+        </div>
+        <div id="alertsList"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Saved searches</h2>
+          <span class="muted small" id="alertEvery"></span>
+        </div>
+        <div id="savedList"></div>
+        <p class="muted small">Save a search from the results page with <b>Save search</b>.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Notifications on this device</h2>
+        <p class="muted" id="pushState">Checking…</p>
+        <div class="row">
+          <button type="button" class="ghost" id="pushOn" hidden>Turn on notifications</button>
+          <button type="button" class="ghost" id="pushTest" hidden>Send a test</button>
+          <button type="button" class="linkish" id="pushOff" hidden>Turn off on this device</button>
+        </div>
+      </div>
+
+      <details class="panel">
+        <summary><h2>Account settings</h2></summary>
+        <form id="pwForm" class="stack narrow">
+          <label>Current password <input type="password" name="current" autocomplete="current-password" required></label>
+          <label>New password <input type="password" name="next" autocomplete="new-password" minlength="8" required></label>
+          <p class="error" id="pwErr" hidden></p>
+          <button type="submit" class="ghost">Change password</button>
+        </form>
+        <hr>
+        <p><a href="/api/account/export" download>Download my data</a> <span class="muted small">(everything ShopScout holds about you)</span></p>
+        <button type="button" class="ghost" id="logout">Sign out</button>
+        <hr>
+        <form id="deleteForm" class="stack narrow">
+          <h3>Delete my account</h3>
+          <p class="muted small">This removes your account, saved searches and alerts for good.</p>
+          <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+          <p class="error" id="delErr" hidden></p>
+          <button type="submit" class="danger">Delete my account</button>
+        </form>
+      </details>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
+  </footer>
+  <script src="account.js" type="module"></script>
+</body>
+</html>

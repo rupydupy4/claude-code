@@ -1,59 +1,83 @@
-// ShopScout server: serves the web page, runs searches across the shops,
-// and runs the admin dashboard (/admin) and its API (/api/admin/...).
+// ShopScout server: the shopper app, accounts and alerts, the admin dashboard (/admin) and their APIs.
 // Start with:  node server.js   then open http://localhost:8797
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseRequest, describeSize, hasSomethingToFind } from './lib/parse.js';
 import { BLOCKED } from './shops/index.js';
-import { activeShops, allShops, findShop, setEnabled, addCustomShop, removeCustomShop, cleanShopConfig, buildShop, customConfig, affiliateFor, setAffiliate, KINDS } from './shops/registry.js';
-import { recordShopRun, shopHealth, forgetShop, logSearch, recentSearches, searchSummary, recordClick, clickSummary } from './lib/stats.js';
+import {
+  activeShops, allShops, findShop, setEnabled, addCustomShop, removeCustomShop, cleanShopConfig, buildShop, customConfig,
+  affiliateFor, setAffiliate, KINDS, addFeed, refreshFeed, removeFeed, feedInfo, startFeedRefresh,
+} from './shops/registry.js';
+import { shopHealth, forgetShop, logSearch, recentSearches, searchSummary, recordClick, clickSummary } from './lib/stats.js';
+import { runShop, searchAll } from './lib/searcher.js';
 import * as auth from './lib/auth.js';
+import * as sessions from './lib/sessions.js';
+import * as users from './lib/users.js';
+import { pushPublicKey, sendPush, startAlerts, alertState, checkSaved } from './lib/alerts.js';
+import { startHealthChecks, checkAllShops, healthState } from './lib/healthcheck.js';
 import { DATA_DIR } from './lib/store.js';
 
 const PORT = +process.env.PORT || 8797;
-const resultCache = new Map();
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const CACHE_MS = 15 * 60 * 1000;
-const SHOP_TIMEOUT_MS = +process.env.SHOP_TIMEOUT_MS || 20000;
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8' };
+const PAGES = { '': 'index.html', admin: 'admin.html', account: 'account.html', privacy: 'privacy.html', terms: 'terms.html' };
+const USER_COOKIE = 'ss_user';
+const USER_SESSION_MS = 30 * 24 * 3600 * 1000;
+const SEARCH_LIMIT = +process.env.SEARCH_LIMIT || 30;   // searches per person per 10 minutes
 
 auth.ensureAdmin();
 
+/* ---------- helpers ---------- */
 const json = (res, code, obj, headers = {}) => {
   res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers });
   res.end(JSON.stringify(obj));
 };
+const fail = (code, message) => Object.assign(new Error(message), { code });
 
 async function readBody(req, limit = 20_000) {
-  if (!/application\/json/.test(req.headers['content-type'] || '')) throw Object.assign(new Error('Send JSON.'), { code: 415 });
+  if (!/application\/json/.test(req.headers['content-type'] || '')) throw fail(415, 'Send JSON.');
   let size = 0; const chunks = [];
-  for await (const c of req) { size += c.length; if (size > limit) throw Object.assign(new Error('Too large.'), { code: 413 }); chunks.push(c); }
-  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw Object.assign(new Error('Bad JSON.'), { code: 400 }); }
+  for await (const c of req) { size += c.length; if (size > limit) throw fail(413, 'Too large.'); chunks.push(c); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw fail(400, 'Bad JSON.'); }
 }
 
-// Run one shop for a request, using the 15-minute memory and recording its health.
-async function runShop(shop, parsed, { test = false, useCache = true } = {}) {
-  const key = `${shop.id}|${JSON.stringify({ ...parsed, raw: undefined, extras: undefined })}`;
-  const hit = useCache && resultCache.get(key);
-  if (hit && Date.now() - hit.t < CACHE_MS) return { ...hit.r, cached: true, ms: 0 };
-  const s = Date.now();
-  try {
-    // a slow shop is skipped for this search rather than holding everyone up
-    let timer;
-    const tooSlow = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`too slow (over ${SHOP_TIMEOUT_MS / 1000} s)`)), SHOP_TIMEOUT_MS); });
-    const r = await Promise.race([shop.search(parsed), tooSlow]).finally(() => clearTimeout(timer));
-    const ms = Date.now() - s;
-    resultCache.set(key, { t: Date.now(), r });
-    recordShopRun(shop.id, { ok: true, ms, matches: r.cards.length, test });
-    return { ...r, ms };
-  } catch (e) {
-    const ms = Date.now() - s;
-    recordShopRun(shop.id, { ok: false, ms, error: e.message, test });
-    throw Object.assign(e, { ms });
+// Behind a hosting provider's proxy, the real address is in x-forwarded-for (only trusted when told to).
+function clientIp(req) {
+  if (process.env.TRUST_PROXY === '1') {
+    const f = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (f) return f;
   }
+  return req.socket.remoteAddress || '';
+}
+
+// Simple per-person rate limit: `limit` actions per `windowMs`.
+const buckets = new Map();
+function allowed(key, limit, windowMs) {
+  const now = Date.now();
+  const b = buckets.get(key) || { n: 0, reset: now + windowMs };
+  if (now > b.reset) { b.n = 0; b.reset = now + windowMs; }
+  b.n++;
+  buckets.set(key, b);
+  if (buckets.size > 20000) buckets.delete(buckets.keys().next().value);
+  return b.n <= limit;
+}
+
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'x-frame-options': 'DENY',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
+  'content-security-policy': "default-src 'self'; img-src 'self' https: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
+
+function userFrom(req) {
+  const t = sessions.cookieValue(req, USER_COOKIE);
+  const s = sessions.get('user', t);
+  const u = s && users.getUser(s.uid);
+  return u ? { user: u, token: t } : null;
 }
 
 function shopRow({ shop, enabled }, clicks = clickSummary()) {
@@ -62,9 +86,9 @@ function shopRow({ shop, enabled }, clicks = clickSummary()) {
     affiliate: affiliateFor(shop.id),
     id: shop.id, name: shop.name, domain: shop.domain, enabled,
     kind: shop.kind, kindLabel: KINDS[shop.kind] || shop.kind,
-    sells: shop.sells || 'all', added: !!shop.added, browser: !!shop.browser,
+    sells: shop.sells || 'all', added: !!shop.added, browser: !!shop.browser, feed: shop.feed ? feedInfo(shop.id) : null,
     searchUrl: shop.searchUrlTemplate || null,
-    config: shop.added ? customConfig(shop.id) : null,
+    config: shop.added && !shop.feed ? customConfig(shop.id) : null,
     health: shopHealth(shop.id),
   };
 }
@@ -72,19 +96,20 @@ function shopRow({ shop, enabled }, clicks = clickSummary()) {
 // Admin-only: refuse local/private addresses so the "test a new shop" tool can't be pointed inside the network.
 function publicAddress(u) {
   const h = new URL(u).hostname.toLowerCase();
-  return !(h === 'localhost' || h.endsWith('.local') || h.endsWith('.localhost') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':'));
+  return !(h === 'localhost' || h.endsWith('.local') || h.endsWith('.localhost') || h.endsWith('.internal') || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':'));
 }
 
+/* ---------- admin API ---------- */
 async function handleAdmin(req, res, url) {
-  const ip = req.socket.remoteAddress || '';
+  const ip = clientIp(req);
   const path = url.pathname.replace(/^\/api\/admin/, '');
 
   if (path === '/login' && req.method === 'POST') {
-    if (!auth.loginAllowed(ip)) return json(res, 429, { error: 'Too many wrong passwords. Try again in 5 minutes.' });
+    if (!auth.loginAllowed('admin|' + ip)) return json(res, 429, { error: 'Too many wrong passwords. Try again in 5 minutes.' });
     const { password } = await readBody(req);
-    if (!auth.checkPassword(password)) { auth.loginFailed(ip); return json(res, 401, { error: 'Wrong password.' }); }
-    auth.loginSucceeded(ip);
-    return json(res, 200, { ok: true }, { 'set-cookie': auth.sessionCookie(auth.newSession()) });
+    if (!auth.checkPassword(password)) { auth.loginFailed('admin|' + ip); return json(res, 401, { error: 'Wrong password.' }); }
+    auth.loginSucceeded('admin|' + ip);
+    return json(res, 200, { ok: true }, { 'set-cookie': auth.sessionCookie(req, auth.newSession()) });
   }
   if (path === '/me') {
     return json(res, 200, { loggedIn: !!auth.sessionFrom(req), firstPasswordFile: existsSync(join(DATA_DIR, 'ADMIN-PASSWORD.txt')) });
@@ -95,7 +120,7 @@ async function handleAdmin(req, res, url) {
 
   if (path === '/logout' && req.method === 'POST') {
     auth.endSession(session);
-    return json(res, 200, { ok: true }, { 'set-cookie': auth.sessionCookie('0'.repeat(64), 0) });
+    return json(res, 200, { ok: true }, { 'set-cookie': auth.sessionCookie(req, '0'.repeat(64), 0) });
   }
   if (path === '/password' && req.method === 'POST') {
     const { current, next } = await readBody(req);
@@ -114,8 +139,16 @@ async function handleAdmin(req, res, url) {
       clicks: { week: clicks.week, total: clicks.total, weekValue: clicks.weekValue, topShops },
       searches: searchSummary(),
       shops: { total: rows.length, enabled: rows.filter(r => r.enabled).length, working: count('working'), unreliable: count('unreliable'), failing: count('failing'), untested: count('unknown') },
+      failingShops: rows.filter(r => r.enabled && r.health.status === 'failing').map(r => ({ name: r.name, error: r.health.lastError })),
+      accounts: { users: users.userCount(), savedSearches: users.savedCount() },
+      alerts: alertState(),
+      healthcheck: healthState(),
       blocked: BLOCKED,
     });
+  }
+  if (path === '/healthcheck' && req.method === 'POST') {
+    checkAllShops().catch(() => {});
+    return json(res, 200, { ok: true, note: 'Checking every shop now; this takes a minute or two.' });
   }
   if (path === '/shops' && req.method === 'GET') {
     const clicks = clickSummary();
@@ -144,6 +177,21 @@ async function handleAdmin(req, res, url) {
     } catch (e) { return json(res, 200, { ms: Date.now() - s, error: e.message, cards: [] }); }
   }
 
+  // affiliate product feeds
+  if (path === '/feeds' && req.method === 'POST') {
+    const body = await readBody(req, 50_000);
+    if (body.url) { try { if (!publicAddress(body.url)) throw 0; } catch { return json(res, 400, { error: 'That is not a public feed address.' }); } }
+    try {
+      const f = await addFeed({ name: body.name, url: body.url, sells: body.sells });
+      return json(res, 200, { ok: true, id: f.id, name: f.name, count: f.count, domain: f.domain, affiliate: !!affiliateFor(f.id) });
+    } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+  const fm = path.match(/^\/feeds\/([a-z0-9-]+)\/refresh$/);
+  if (fm && req.method === 'POST') {
+    const f = await refreshFeed(fm[1]);
+    return f ? json(res, 200, { ok: !f.error, error: f.error || null, count: f.count }) : json(res, 404, { error: 'No such feed.' });
+  }
+
   const m = path.match(/^\/shops\/([a-z0-9-]+)(\/(enable|test|affiliate))?$/);
   if (m) {
     const shop = findShop(m[1]);
@@ -169,17 +217,158 @@ async function handleAdmin(req, res, url) {
     }
     if (!m[2] && req.method === 'DELETE') {
       if (!shop.added) return json(res, 400, { error: 'Built-in shops can be switched off, not deleted.' });
-      removeCustomShop(shop.id); forgetShop(shop.id);
+      if (shop.feed) removeFeed(shop.id); else removeCustomShop(shop.id);
+      forgetShop(shop.id);
       return json(res, 200, { ok: true });
     }
   }
   return json(res, 404, { error: 'Not found.' });
 }
 
+/* ---------- shopper accounts, saved searches, alerts ---------- */
+async function handleAccount(req, res, url) {
+  const ip = clientIp(req);
+  const path = url.pathname.replace(/^\/api\/account/, '') || '/';
+  const signIn = u => json(res, 200, { ok: true, user: users.publicUser(u) }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, sessions.create('user', u.id, USER_SESSION_MS), USER_SESSION_MS) });
+
+  if (path === '/signup' && req.method === 'POST') {
+    if (!allowed('signup|' + ip, 10, 3600 * 1000)) return json(res, 429, { error: 'Too many new accounts from here. Try again later.' });
+    const { email, password } = await readBody(req);
+    try { return signIn(users.createUser(email, password)); } catch (e) { return json(res, 400, { error: e.message }); }
+  }
+  if (path === '/login' && req.method === 'POST') {
+    if (!auth.loginAllowed('user|' + ip)) return json(res, 429, { error: 'Too many wrong passwords. Try again in 5 minutes.' });
+    const { email, password } = await readBody(req);
+    const u = users.checkLogin(email, password);
+    if (!u) { auth.loginFailed('user|' + ip); return json(res, 401, { error: 'That email and password don\'t match an account.' }); }
+    auth.loginSucceeded('user|' + ip);
+    return signIn(u);
+  }
+  const me = userFrom(req);
+  if (path === '/me') {
+    return json(res, 200, { signedIn: !!me, user: me ? users.publicUser(me.user) : null, pushKey: pushPublicKey(), alertHours: alertState().everyHours });
+  }
+  if (!me) return json(res, 401, { error: 'Please sign in.' });
+  const uid = me.user.id;
+
+  if (path === '/logout' && req.method === 'POST') {
+    sessions.end(me.token);
+    return json(res, 200, { ok: true }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, '0'.repeat(64), 0) });
+  }
+  if (path === '/password' && req.method === 'POST') {
+    const { current, next } = await readBody(req);
+    try { users.changePassword(uid, current, next); } catch (e) { return json(res, 400, { error: e.message }); }
+    sessions.endAll('user', uid);
+    return json(res, 200, { ok: true }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, '0'.repeat(64), 0) });
+  }
+  if (path === '/export') {
+    return json(res, 200, users.exportUser(uid), { 'content-disposition': 'attachment; filename="shopscout-my-data.json"' });
+  }
+  if (path === '/' && req.method === 'DELETE') {
+    const { password } = await readBody(req);
+    if (!users.checkLogin(me.user.email, password)) return json(res, 400, { error: 'Your password is wrong.' });
+    users.deleteUser(uid); sessions.endAll('user', uid);
+    return json(res, 200, { ok: true }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, '0'.repeat(64), 0) });
+  }
+
+  if (path === '/saved' && req.method === 'GET') return json(res, 200, { saved: users.listSaved(uid) });
+  if (path === '/saved' && req.method === 'POST') {
+    const { q, seen } = await readBody(req, 200_000);
+    try { const s = users.addSaved(uid, q, Array.isArray(seen) ? seen : []); return json(res, 200, { ok: true, id: s.id }); }
+    catch (e) { return json(res, 400, { error: e.message }); }
+  }
+  if (path === '/saved/import' && req.method === 'POST') {
+    const { items } = await readBody(req, 1_000_000);
+    let added = 0;
+    for (const it of (Array.isArray(items) ? items : []).slice(0, 20)) {
+      try { users.addSaved(uid, it.q, Array.isArray(it.seen) ? it.seen : []); added++; } catch { /* full or empty */ }
+    }
+    return json(res, 200, { ok: true, added });
+  }
+  const sm = path.match(/^\/saved\/([A-Za-z0-9_-]+)(\/(alerts|check))?$/);
+  if (sm) {
+    if (!sm[2] && req.method === 'DELETE') return json(res, 200, { ok: users.removeSaved(uid, sm[1]) });
+    if (sm[3] === 'alerts' && req.method === 'POST') {
+      const { on } = await readBody(req);
+      return json(res, 200, { ok: users.setSavedAlerts(uid, sm[1], on) });
+    }
+    if (sm[3] === 'check' && req.method === 'POST') {
+      if (!allowed('check|' + uid, 10, 3600 * 1000)) return json(res, 429, { error: 'Checked a lot just now. Try again later.' });
+      const s = users.listSaved(uid).find(x => x.id === sm[1]);
+      if (!s) return json(res, 404, { error: 'No such saved search.' });
+      const fresh = await checkSaved({ uid, sid: s.id, q: s.q });
+      return json(res, 200, { ok: true, newCount: fresh.length });
+    }
+  }
+
+  if (path === '/alerts' && req.method === 'GET') return json(res, 200, { alerts: users.listAlerts(uid) });
+  if (path === '/alerts/read' && req.method === 'POST') { users.markAlertsRead(uid); return json(res, 200, { ok: true }); }
+
+  if (path === '/push' && req.method === 'POST') {
+    const { subscription } = await readBody(req);
+    try { users.addPush(uid, subscription); } catch (e) { return json(res, 400, { error: e.message }); }
+    return json(res, 200, { ok: true });
+  }
+  if (path === '/push' && req.method === 'DELETE') {
+    const { endpoint } = await readBody(req);
+    users.removePush(uid, endpoint);
+    return json(res, 200, { ok: true });
+  }
+  if (path === '/push/test' && req.method === 'POST') {
+    const sent = await sendPush(uid, { title: 'ShopScout notifications are on', body: "We'll tell you here when your saved searches have something new.", url: '/account' });
+    return json(res, 200, { ok: sent > 0, sent });
+  }
+  return json(res, 404, { error: 'Not found.' });
+}
+
+/* ---------- search (streams results shop by shop) ---------- */
+async function handleSearch(req, res, url) {
+  const ip = clientIp(req);
+  if (!allowed('search|' + ip, SEARCH_LIMIT, 10 * 60 * 1000)) return json(res, 429, { error: 'You\'ve searched a lot in the last few minutes. Please wait a little and try again.' });
+  const q = (url.searchParams.get('q') || '').slice(0, 300);
+  const parsed = parseRequest(q);
+  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
+  const send = o => res.write(JSON.stringify(o) + '\n');
+  send({ type: 'parsed', parsed });
+  if (!hasSomethingToFind(parsed)) {
+    send({ type: 'done', note: 'Tell me what you are looking for, e.g. "black trousers".' });
+    return res.end();
+  }
+  // a signed-in person re-running one of their saved searches: tag products they haven't seen
+  const me = userFrom(req);
+  const saved = me ? users.seenFor(me.user.id, q) : null;
+  const seen = saved?.seen?.length ? new Set(saved.seen) : null;
+
+  const t0 = Date.now();
+  const { cards, failed, shopsWithResults } = await searchAll(parsed, {
+    onShop: ev => {
+      if (seen) for (const c of ev.cards) c.isNew = !seen.has(c.url);
+      send({ type: 'shop', ...ev });
+    },
+  });
+  const ms = Date.now() - t0;
+  send({ type: 'done', ms });
+  res.end();
+  if (saved) users.recordRun(me.user.id, saved.id, cards);
+  logSearch({
+    q, item: parsed.item || parsed.keyword, styles: parsed.styles, colour: parsed.colour, size: describeSize(parsed.size), gender: parsed.gender,
+    maxPrice: parsed.maxPrice, results: cards.length, shopsWithResults, failed, ms,
+  });
+  console.log(`[search] "${q}" ${ms}ms, ${cards.length} results`);
+}
+
+/* ---------- server ---------- */
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+  const url = new URL(req.url, 'http://localhost');
   try {
+    if (url.pathname === '/healthz') return json(res, 200, { ok: true, shops: activeShops().length });
     if (url.pathname.startsWith('/api/admin/')) return await handleAdmin(req, res, url);
+    if (url.pathname.startsWith('/api/account')) return await handleAccount(req, res, url);
+    if (url.pathname === '/api/search') return await handleSearch(req, res, url);
+    if (url.pathname === '/api/shops') {
+      return json(res, 200, { shops: activeShops().map(s => ({ id: s.id, name: s.name, domain: s.domain })), blocked: BLOCKED });
+    }
 
     // "View at shop" goes through here: count the click, then forward to the shop
     // (through the shop's affiliate link if one is set). Only forwards to that shop's own website.
@@ -190,66 +379,26 @@ const server = http.createServer(async (req, res) => {
       const okHost = shop && dest && /^https?:$/.test(dest.protocol)
         && (dest.hostname === shop.domain || dest.hostname.endsWith('.' + shop.domain));
       if (!okHost) { res.writeHead(400, { 'content-type': 'text/plain' }); return res.end('That link is not for a ShopScout shop.'); }
-      recordClick({ shop: shop.id, price: parseFloat(url.searchParams.get('p')) });
+      if (allowed('click|' + clientIp(req), 120, 3600 * 1000)) recordClick({ shop: shop.id, price: parseFloat(url.searchParams.get('p')) });
       const aff = affiliateFor(shop.id);
       res.writeHead(302, { location: aff ? aff.replace('{url}', encodeURIComponent(dest.href)) : dest.href, 'cache-control': 'no-store' });
       return res.end();
     }
 
-    if (url.pathname === '/api/shops') {
-      return json(res, 200, { shops: activeShops().map(s => ({ id: s.id, name: s.name, domain: s.domain })), blocked: BLOCKED });
-    }
-
-    if (url.pathname === '/api/search') {
-      // Streams one line of JSON per event so results appear shop by shop.
-      const q = (url.searchParams.get('q') || '').slice(0, 300);
-      const parsed = parseRequest(q);
-      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
-      const send = o => res.write(JSON.stringify(o) + '\n');
-      send({ type: 'parsed', parsed });
-      if (!hasSomethingToFind(parsed)) {
-        send({ type: 'done', note: 'Tell me what you are looking for, e.g. "black trousers".' });
-        return res.end();
-      }
-      const t0 = Date.now();
-      let results = 0, shopsWithResults = 0, failed = 0;
-      await Promise.all(activeShops().map(async shop => {
-        if (shop.sells && parsed.gender && shop.sells !== parsed.gender) {
-          send({ type: 'shop', shop: shop.id, name: shop.name, ok: true, skipped: shop.sells === 'men' ? 'menswear only' : 'womenswear only', ms: 0, cards: [] });
-          return;
-        }
-        try {
-          const r = await runShop(shop, parsed);
-          results += r.cards.length; if (r.cards.length) shopsWithResults++;
-          send({ type: 'shop', shop: shop.id, name: shop.name, ok: true, ms: r.ms, looked: r.looked, rejected: r.rejected, cards: r.cards });
-        } catch (e) {
-          failed++;
-          send({ type: 'shop', shop: shop.id, name: shop.name, ok: false, ms: e.ms, error: e.message, cards: [] });
-        }
-      }));
-      const ms = Date.now() - t0;
-      send({ type: 'done', ms });
-      res.end();
-      logSearch({
-        q, item: parsed.item || parsed.keyword, styles: parsed.styles, colour: parsed.colour, size: describeSize(parsed.size), gender: parsed.gender,
-        maxPrice: parsed.maxPrice, results, shopsWithResults, failed, ms,
-      });
-      console.log(`[search] "${q}" ${ms}ms, ${results} results`);
-      return;
-    }
-
     // pages and files
-    let p = normalize(decodeURIComponent(url.pathname)).replace(/^([\\/])+/, '');
-    if (!p) p = 'index.html';
-    if (p === 'admin' || p === 'admin\\' || p === 'admin/') p = 'admin.html';
+    let p = normalize(decodeURIComponent(url.pathname)).replace(/^([\\/])+/, '').replace(/[\\/]+$/, '');
+    if (Object.hasOwn(PAGES, p)) p = PAGES[p];
     const file = join(ROOT, p);
-    if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
+    const rel = relative(ROOT, file);
+    if (!rel || rel.startsWith('..') || isAbsolute(rel)) { res.writeHead(403); return res.end(); }
     try {
       const body = await readFile(file);
-      res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' });
+      const headers = { 'content-type': TYPES[extname(file)] || 'application/octet-stream' };
+      if (p === 'sw.js') headers['cache-control'] = 'no-cache';
+      res.writeHead(200, headers);
       res.end(body);
     } catch {
-      res.writeHead(404); res.end('Not found');
+      res.writeHead(404, { 'content-type': 'text/plain' }); res.end('Not found');
     }
   } catch (e) {
     if (!res.headersSent) json(res, e.code && e.code >= 400 && e.code < 600 ? e.code : 500, { error: e.code ? e.message : 'Something went wrong.' });
@@ -257,5 +406,9 @@ const server = http.createServer(async (req, res) => {
     if (!e.code) console.error(e);
   }
 });
+
+if (!process.env.SHOPSCOUT_NO_BACKGROUND) { startAlerts(); startHealthChecks(); startFeedRefresh(); }
+
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { users.flushNow(); process.exit(0); });
 
 server.listen(PORT, () => console.log(`ShopScout running at http://localhost:${PORT}  (admin: /admin)`));

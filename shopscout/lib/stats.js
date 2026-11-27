@@ -1,7 +1,7 @@
 // Records what happens: every search (what was asked, how many results, how long)
 // and each shop's health (working, failing, how fast, how many matches).
 // No personal data is stored: no IP addresses, no device details.
-import { appendLine, readLines, readJson, writeJson } from './store.js';
+import { appendLine, readLines, readJson, writeJson, replaceLines } from './store.js';
 
 const SEARCH_LOG = 'searches.jsonl';
 const HEALTH_FILE = 'shop-health.json';
@@ -41,6 +41,18 @@ export function shopHealth(shopId) {
 }
 
 export function forgetShop(shopId) { delete health[shopId]; dirty = true; }
+
+// Records older than 24 months are deleted (as the privacy page says): on start and once a day.
+const KEEP_MS = 730 * 24 * 3600 * 1000;
+export function pruneOld(now = Date.now()) {
+  for (const name of ['searches.jsonl', 'clicks.jsonl', 'searches.jsonl.old', 'clicks.jsonl.old']) {
+    const all = readLines(name, { limit: Infinity });
+    const keep = all.filter(x => now - x.t < KEEP_MS);
+    if (keep.length < all.length) replaceLines(name, keep);
+  }
+}
+setTimeout(() => pruneOld(), 30_000).unref();
+setInterval(() => pruneOld(), 24 * 3600 * 1000).unref();
 
 // "View at shop" clicks: which shop, the price shown, when. Nothing about the person.
 const CLICK_LOG = 'clicks.jsonl';
