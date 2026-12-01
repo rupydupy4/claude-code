@@ -23,8 +23,9 @@ const OPPOSITE = {
   women: /\b(men|mens|men's|boys?)\b|\/mens?\//i,
 };
 
-const MENS = /\b(men|mens|men's|male|gents|gent's)\b|\/mens?\//i;
-const WOMENS = /\b(women|womens|women's|ladies|ladies'|female|maternity)\b|\/womens?\//i;
+// (also the French / German words some European ski brands use in their categories)
+const MENS = /\b(men|mens|men's|male|gents|gent's|homme|hommes|herren\w*)\b|\/mens?\//i;
+const WOMENS = /\b(women|womens|women's|woman|woman's|ladies|ladies'|female|maternity|femme|femmes|damen\w*)\b|\/womens?\//i;
 
 // Ski brands mark sides with a capital letter: "W Revent 2L Jacket", "Revent 3L Jacket M", "Wmns ..."
 const SHORT_W = /(^|\s)(W|Wmns|Wms|WMNS)(\s|$)/;
@@ -65,7 +66,7 @@ export function itemWords(item) {
   return item ? (ITEMS[item] || [item.replace(/s$/, '')]) : [];
 }
 
-const KIDS = /\b(kids?|boys?|girls?|baby|babies|toddlers?|infants?|juniors?|children|childrens|child's|youth|\d{1,2}-\d{1,2} ?(?:yrs|years))\b/i;
+const KIDS = /\b(kids?|boys?|girls?|teens?|baby|babies|toddlers?|infants?|juniors?|children|childrens|child's|youth|\d{1,2}-\d{1,2} ?(?:yrs|years))\b/i;
 const LEGWEAR_SPECIALS = ['pyjama', 'pj', 'lounge', 'sleep', 'ski', 'yoga', 'track', 'jogger', 'jogging', 'legging', 'swim', 'fleece', 'thermal', 'waterproof', 'over trouser', 'maternity'];
 // "trainer socks" / "trainer liners" aren't trainers
 const SHOE_EXTRAS = ['sock', 'socks', 'liner', 'liners', 'laces', 'cleaner', 'insole', 'insoles'];
@@ -124,7 +125,12 @@ export function judge(p, req, shop) {
   if (req.gender && OPPOSITE[req.gender].test(' ' + p.title + ' ' + p.url + ' ')) return { reject: 'gender' };
   const short = shortSide(p.title);
   if (req.gender && short && short !== req.gender) return { reject: 'gender' };
-  if (KIDS.test(p.title) && !KIDS.test(req.raw || '')) return { reject: 'kids' };
+  // the shop's own category / tags ("Womens Snow Jackets") when they clearly say one side
+  if (req.gender && p.category) {
+    const c = ' ' + p.category + ' ', m = MENS.test(c), w = WOMENS.test(c);
+    if ((req.gender === 'men' && w && !m) || (req.gender === 'women' && m && !w)) return { reject: 'gender' };
+  }
+  if (KIDS.test(`${p.title} ${p.category || ''}`) && !KIDS.test(req.raw || '')) return { reject: 'kids' };
 
   // colour: prefer variant colours, else the title / product colour
   let variants = p.variants || [];

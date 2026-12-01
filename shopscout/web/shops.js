@@ -81,7 +81,7 @@ const LIST = [
   ['picture', 'Picture Organic', 'www.picture-organic-clothing.com', ALL, null, SNOW],
   ['planks', 'Planks', 'planksclothing.com', ['GB'], null, SNOW],
   ['sealskinz', 'Sealskinz', 'www.sealskinz.com', ['GB']],
-  ['oosc', 'OOSC', 'www.oosc-clothing.com', ['GB', 'US', 'AU'], null, SNOW],
+  ['oosc', 'OOSC', 'www.oosc-clothing.com', ['GB', 'US', 'AU']],   // sells gym wear too, and names its skiwear "Ski & Snowboard ..."
   ['goldbergh', 'Goldbergh', 'www.goldbergh.com', ['GB', 'US', 'IE'], 'women', SNOW],
   ['volcom-uk', 'Volcom', 'www.volcom.co.uk', ['GB', 'IE']],
   ['volcom-us', 'Volcom', 'www.volcom.com', ['US', 'CA']],

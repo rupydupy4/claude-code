@@ -33,7 +33,11 @@ const VARIANTS = `variants(first: 80) { nodes { availableForSale selectedOptions
   price { amount currencyCode } compareAtPrice { amount } image { url(transform: {maxWidth: 600}) } } }`;
 
 // men's/women's tags ("womens", "Gender: Men") help tell which side a product is
-const sideTags = tags => (tags || []).filter(t => t.length < 24 && /\b(mens?|womens?|ladies|male|female)\b/i.test(t)).join(' ');
+// ...and ski / snow tags ("Ski Jackets", "Snow Outerwear") help ski shops' products count as skiwear
+// Shops write these many ways: "all-mens", "div-WOMEN", "gender:Men", "DOUDOUNES_FEMME", "Herrenjacken"
+// (Fusalp's "CODE_GENRE_F" / "_H" = femme / homme; "TEEN GIRLS" / "kids" keep children's items out)
+const sideTags = tags => (tags || []).map(t => t.replace(/[_:/|-]+/g, ' ').replace(/\bgenre f\b/i, 'women').replace(/\bgenre h\b/i, 'men')).filter(t => t.length < 48
+  && /\b(mens?|womens?|woman|ladies|male|female|femmes?|hommes?|herren\w*|damen\w*|ski|snow|snowboard|outerwear|shell|insulated|teens?|girls|boys|kids|youth|juniors?|toddlers?)\b/i.test(t)).join(' ');
 
 function toProduct(p, host) {
   const price = +p.priceRange.minVariantPrice.amount;
@@ -74,7 +78,10 @@ function skiTag(product, shop, req) {
   if (!shop.snow || !SKI_ITEMS[req.item]) return product;
   const t = `${product.title} ${product.category || ''}`;
   // fleeces, mid-layers, gilets and hoodies aren't ski jackets, even at a ski shop
-  if (/\b(fleece|mid ?-?layer|midlayer|gilet|vest|hoodie|hoody|sweater|t-?shirt|tee|base ?layer)\b/i.test(t)) return product;
+  if (/\b(fleece|sherpa|mid ?-?layer|midlayer|gilet|vest|hoodie|hoody|sweater|t-?shirt|tee|base ?layer|overshirt|shirt)\b/i.test(t)) return product;
+  // ...and a plain "Roots Jacket" might be casual: it needs a ski sign (the shop's ski/snow/shell labels,
+  // or tech words like 2L / 3L / Gore-Tex / insulated / waterproof in the name)
+  if (!/\b(ski|snow|snowboard|shell|insulated|insulator|insulation|gore-?tex|gtx|waterproof|anorak|bibs?|salopettes?|puff|puffer|down|\d(\.\d)?\s?l)\b/i.test(t)) return product;
   if (req.item === 'ski jacket' && /\b(jacket|jkt|anorak|shell|parka|coat|smock|insulator|puffer)\b/i.test(t)) product.category = `${product.category || ''} ski jacket`;
   if (req.item === 'ski trousers' && /\b(pants?|bibs?|trousers?|salopettes?|bottoms?)\b/i.test(t)) product.category = `${product.category || ''} ski pant`;
   return product;
