@@ -1,5 +1,5 @@
 // Checks a product against the shopper's request and builds the result card.
-import { ITEMS, STYLES, SOFT_STYLES, COLOUR_FAMILY } from './parse.js';
+import { ITEMS, STYLES, SOFT_STYLES, COLOUR_FAMILY, brandRegex } from './parse.js';
 import { currencyOf } from './countries.js';
 
 // "beige" also matches stone / sand / natural... as shops name them
@@ -62,7 +62,9 @@ const KIDS = /\b(kids?|boys?|girls?|baby|babies|toddlers?|infants?|juniors?|chil
 const LEGWEAR_SPECIALS = ['pyjama', 'pj', 'lounge', 'sleep', 'ski', 'yoga', 'track', 'jogger', 'jogging', 'legging', 'swim', 'fleece', 'thermal', 'waterproof', 'over trouser', 'maternity'];
 // "trainer socks" / "trainer liners" aren't trainers
 const SHOE_EXTRAS = ['sock', 'socks', 'liner', 'liners', 'laces', 'cleaner', 'insole', 'insoles'];
-const EXCLUDE = { trousers: LEGWEAR_SPECIALS, chinos: LEGWEAR_SPECIALS, jeans: ['pyjama', 'maternity'], trainers: SHOE_EXTRAS };
+const EXCLUDE = { trousers: LEGWEAR_SPECIALS, chinos: LEGWEAR_SPECIALS, jeans: ['pyjama', 'maternity'], trainers: SHOE_EXTRAS,
+  // "Polo Bear T-Shirt", "Polo Sport Hoodie" aren't polo shirts
+  polo: ['t-shirt', 'tee', 'sweatshirt', 'hoodie', 'jumper', 'sweater', 'jacket', 'cap', 'hat', 'rugby', 'socks'] };
 
 const has = (text, word) => new RegExp(`\\b${word.replace(/[-]/g, '[- ]?')}`, 'i').test(text);
 
@@ -71,6 +73,7 @@ export function linkScore(url, req) {
   const s = decodeURIComponent(url).toLowerCase().replace(/[-_/]+/g, ' ');
   let score = 0;
   if (req.colour && colourRegex(req.colour).test(s)) score += 2;
+  if (req.brand && brandRegex(req.brand).test(s)) score += 2;
   if (wantedWords(req).some(w => has(s, w))) score += 3;
   for (const st of req.styles || []) if (styleWords(st).some(w => has(s, w))) score += 1.5;
   for (const w of req.modifiers || []) if (has(s, w.replace(/s$/, ''))) score += 1;
@@ -85,8 +88,16 @@ const RANK = { in_stock: 0, any: 0, listed: 1, unknown: 2 };
 export function judge(p, req, shop) {
   if (!p || !p.title) return { reject: 'unreadable' };
   const text = `${p.title} ${p.url} ${p.category || ''}`;
+  // a named brand must be the product's brand (shop's brand field, or in the name / address)
+  if (req.brand) {
+    const named = brandRegex(req.brand);
+    if (!(p.brand ? named.test(p.brand) || named.test(p.title) : named.test(`${p.title} ${decodeURIComponent(p.url).replace(/[-_/]+/g, ' ')}`))) return { reject: 'brand' };
+  }
+  if (req.model && !new RegExp(`(^|[^0-9])${req.model.replace(/\s+/g, '[- ]?')}($|[^0-9])`, 'i').test(`${p.title} ${p.url}`)) return { reject: 'model' };
   const wanted = wantedWords(req);
-  if (wanted.length && !wanted.some(w => has(text, w))) return { reject: 'item' };
+  // the brand's own name doesn't count as the item ("Polo Ralph Lauren Flannel Shirt" isn't a polo)
+  const itemText = req.brand ? text.replace(new RegExp(brandRegex(req.brand).source, 'gi'), ' ') : text;
+  if (wanted.length && !wanted.some(w => has(itemText, w))) return { reject: 'item' };
   // specialist versions only when asked for ("pyjama trousers", "ski trousers"...)
   const special = EXCLUDE[req.item];
   if (special) {
@@ -156,6 +167,8 @@ export function judge(p, req, shop) {
       shop: shop.name,
       shopId: shop.id,
       title: p.title,
+      // the maker, when it isn't the shop itself (shown on the card: "Goodhood · Nike")
+      brand: p.brand && p.brand.toLowerCase() !== String(shop.name || '').toLowerCase() ? p.brand : null,
       // a product only found by the "mens ..." (or "womens ...") search is taken to be that side
       gender: req.gender || genderOf(text, shop) || p.genderHint || null,
       url,

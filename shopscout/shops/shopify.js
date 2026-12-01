@@ -94,6 +94,7 @@ export function shopifyShop(cfg) {
         const pick = (v, i) => (i >= 0 ? v[`option${i + 1}`] : null);
         const product = {
           title: p.title,
+          brand: p.vendor || null,
           category: p.type || null,
           url: u,
           image: p.featured_image ? (p.featured_image.startsWith('//') ? 'https:' + p.featured_image : p.featured_image) : null,

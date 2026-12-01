@@ -186,6 +186,7 @@ function describeSize(s) {
 function showUnderstood(p) {
   const chips = [];
   const cap = s => s[0].toUpperCase() + s.slice(1);
+  if (p.brand) chips.push(p.brand + (p.model ? ' ' + p.model : ''));
   if (p.colour) chips.push(cap(p.colour));
   for (const s of p.styles || []) chips.push(cap(s));
   if (p.item) chips.push(cap(p.item));
@@ -320,6 +321,8 @@ function renderGenderSeg() {
   }
 }
 
+// shops often write brands in capitals ("NIKE"): show them as "Nike"
+const brandName = b => (/[a-z]/.test(b) ? b : b.toLowerCase().replace(/(^|[\s-])(\w)/g, (m, x, y) => x + y.toUpperCase()));
 const shopLink = c => c.url;
 
 function renderShopFilter() {
@@ -389,7 +392,7 @@ function render(final) {
         ${off >= 5 ? `<span class="sale">−${off}%</span>` : ''}
       </div>
       <div class="body">
-        <div class="meta"><span class="shopname">${esc(c.shop)}</span><span>${esc(side(c.gender))}</span></div>
+        <div class="meta"><span class="shopname">${esc(c.shop)}${c.brand ? ` · ${esc(brandName(c.brand))}` : ''}</span><span>${esc(side(c.gender))}</span></div>
         <h3 class="title"><a href="${esc(shopLink(c))}" target="_blank" rel="noopener">${esc(c.title)}</a></h3>
         <div class="price">${money(c.price, c.currency)}${off ? `<span class="was">${money(c.wasPrice, c.currency)}</span>` : ''}</div>
         ${sizeBadge(c)}

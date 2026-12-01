@@ -129,3 +129,28 @@ test('trainer socks and liners are not trainers', () => {
   assert.equal(judge({ ...shoe, title: '5 Pack Trainer Socks White' }, req, shop).reject, 'item');
   assert.equal(judge({ ...shoe, title: "Men's Trainer Liner White" }, req, shop).reject, 'item');
 });
+
+test('brands are read from the request and required in results', () => {
+  const p = parseRequest('Stone Island jumper');
+  assert.equal(p.brand, 'Stone Island'); assert.equal(p.colour, null); assert.equal(p.item, 'jumper');
+  const nb = parseRequest('New Balance 550 size 9');
+  assert.equal(nb.brand, 'New Balance'); assert.equal(nb.model, '550');
+  assert.equal(parseRequest('north face puffer under £200').brand, 'The North Face');
+  assert.equal(parseRequest('Ralph Lauren polo').item, 'polo');
+  assert.equal(parseRequest("levis 501 jeans").model, '501');
+  assert.equal(parseRequest('a supreme quality hoodie').brand, null);   // ordinary word
+  assert.equal(parseRequest('Supreme hoodie').brand, 'Supreme');
+  const req = parseRequest('nike hoodie');
+  const base = { url: 'https://shop.example/p/x', currency: 'GBP', price: 60, inStock: true, variants: [] };
+  assert.ok(judge({ ...base, title: 'Tech Fleece Hoodie', brand: 'NIKE' }, req, shop).card);
+  assert.equal(judge({ ...base, title: 'Heavyweight Hoodie', brand: 'Finisterre' }, req, shop).reject, 'brand');
+  assert.ok(judge({ ...base, title: 'Nike Club Hoodie' }, req, shop).card);
+  assert.equal(judge({ ...base, title: 'New Balance 990v6', brand: 'New Balance' }, parseRequest('new balance 550'), shop).reject, 'model');
+});
+
+test('the brand name itself is not the item', () => {
+  const req = parseRequest('Ralph Lauren polo');
+  const base = { url: 'https://shop.example/p/x', currency: 'GBP', price: 90, inStock: true, variants: [], brand: 'Polo Ralph Lauren' };
+  assert.equal(judge({ ...base, title: 'Polo Ralph Lauren Button Down Flannel Shirt' }, req, shop).reject, 'item');
+  assert.ok(judge({ ...base, title: 'Polo Ralph Lauren Custom Fit Polo Shirt' }, req, shop).card);
+});

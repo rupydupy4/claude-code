@@ -25,7 +25,7 @@ async function gql(host, query, signal) {
 }
 
 const str = s => JSON.stringify(String(s));
-const BASIC = `id title handle productType tags onlineStoreUrl availableForSale
+const BASIC = `id title handle vendor productType tags onlineStoreUrl availableForSale
   featuredImage { url(transform: {maxWidth: 600}) }
   priceRange { minVariantPrice { amount currencyCode } }
   compareAtPriceRange { maxVariantPrice { amount } }`;
@@ -40,6 +40,7 @@ function toProduct(p, host) {
   const was = +(p.compareAtPriceRange?.maxVariantPrice?.amount || 0);
   const product = {
     title: p.title,
+    brand: p.vendor || null,
     category: [p.productType, sideTags(p.tags)].filter(Boolean).join(' ') || null,
     url: p.onlineStoreUrl || `https://${host}/products/${p.handle}`,
     image: p.featuredImage?.url || null,

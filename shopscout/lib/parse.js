@@ -135,6 +135,38 @@ const STYLE_ALIASES = { cords: 'corduroy', cord: 'corduroy', 'wide-leg': 'wide l
 // These describe the look but shops often leave them out of product names: they rank results, they don't filter them.
 export const SOFT_STYLES = new Set(['formal', 'tailored', 'stretch', 'slim', 'straight', 'relaxed', 'tapered', 'oversized']);
 
+// Brands: when one is named, results must be that brand (from the product name, the shop's brand
+// field, or the address). Brand -> the ways people write it (lower case).
+export const BRANDS = {
+  'Nike': ['nike', 'nike sb', 'nike acg'], 'Jordan': ['air jordan', 'jordan'], 'Adidas': ['adidas', 'adidas originals'],
+  'New Balance': ['new balance'], 'Puma': ['puma'], 'Reebok': ['reebok'], 'Asics': ['asics'], 'Vans': ['vans'],
+  'Converse': ['converse'], 'Salomon': ['salomon'], 'Hoka': ['hoka', 'hoka one one'], 'On': ['on running', 'on cloud'],
+  'Under Armour': ['under armour', 'under armor'], 'Saucony': ['saucony'], 'Brooks': ['brooks running'],
+  'The North Face': ['the north face', 'north face', 'tnf'], 'Patagonia': ['patagonia'], "Arc'teryx": ["arc'teryx", 'arcteryx', 'arc teryx'],
+  'Columbia': ['columbia'], 'Canada Goose': ['canada goose'], 'Moncler': ['moncler'], 'Berghaus': ['berghaus'],
+  'Rab': ['rab'], 'Montane': ['montane'], 'Helly Hansen': ['helly hansen'], 'Napapijri': ['napapijri'],
+  'Stone Island': ['stone island'], 'C.P. Company': ['c.p. company', 'cp company', 'c.p company'], 'Ralph Lauren': ['polo ralph lauren', 'ralph lauren'],
+  'Tommy Hilfiger': ['tommy hilfiger', 'tommy jeans'], 'Calvin Klein': ['calvin klein'], 'Hugo Boss': ['hugo boss', 'boss'],
+  'Lacoste': ['lacoste'], 'Fred Perry': ['fred perry'], "Levi's": ["levi's", 'levis', 'levi'], 'Carhartt': ['carhartt wip', 'carhartt'],
+  'Dickies': ['dickies'], 'Champion': ['champion'], 'Fila': ['fila'], 'Ellesse': ['ellesse'], 'Kappa': ['kappa'],
+  'Umbro': ['umbro'], 'Barbour': ['barbour'], 'Timberland': ['timberland', 'timbs'], 'Dr. Martens': ['dr martens', 'dr. martens', 'doc martens'],
+  'UGG': ['ugg', 'uggs'], 'Birkenstock': ['birkenstock', 'birkenstocks'], 'Crocs': ['crocs'], 'Gymshark': ['gymshark'],
+  'Lululemon': ['lululemon'], 'Alo': ['alo yoga'], 'Stüssy': ['stussy', 'stüssy'], 'Supreme': ['supreme'], 'Palace': ['palace'],
+  'Corteiz': ['corteiz', 'crtz'], 'Trapstar': ['trapstar'], 'Represent': ['represent'], 'Fear of God': ['fear of god', 'fog essentials'],
+  'Off-White': ['off-white', 'off white'], 'Burberry': ['burberry'], 'Armani': ['emporio armani', 'armani exchange', 'armani', 'ea7'],
+  'Diesel': ['diesel'], 'G-Star': ['g-star', 'g star raw', 'g-star raw'], 'Superdry': ['superdry'], 'Hollister': ['hollister'],
+  'Abercrombie & Fitch': ['abercrombie', 'abercrombie & fitch'], 'Ted Baker': ['ted baker'], 'Belstaff': ['belstaff'],
+  'Lyle & Scott': ['lyle & scott', 'lyle and scott'], 'Farah': ['farah'], 'Kangol': ['kangol'], 'New Era': ['new era'],
+  'Oakley': ['oakley'], 'Quiksilver': ['quiksilver'], 'Billabong': ['billabong'], 'Rip Curl': ['rip curl'], 'Volcom': ['volcom'],
+  'Kith': ['kith'], 'Aimé Leon Dore': ['aime leon dore', 'aimé leon dore', 'ald'], 'Skims': ['skims'], 'Good American': ['good american'],
+  'Pangaia': ['pangaia'], 'Gant': ['gant'], 'Hackett': ['hackett'], 'Ma.Strum': ['ma.strum', 'mastrum'], 'Weekend Offender': ['weekend offender'],
+  'Pretty Green': ['pretty green'], 'Sunspel': ['sunspel'], 'Finisterre': ['finisterre'], 'Spyder': ['spyder'],
+};
+const AMBIGUOUS_BRANDS = new Set(['palace', 'supreme', 'champion', 'represent', 'boss', 'ald', 'rab', 'columbia', 'diesel']);
+const BRAND_ALIASES =Object.entries(BRANDS).flatMap(([b, as]) => as.map(a => [a, b])).sort((x, y) => y[0].length - x[0].length);
+export const brandPattern = alias => alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\.\s?/g, '\\.?\\s?').replace(/ /g, '[- ]?').replace(/'/g, "'?").replace(/&/g, '(?:&|and)');
+export const brandRegex = brand => new RegExp(`(^|[^a-z])(${(BRANDS[brand] || [brand.toLowerCase()]).map(brandPattern).join('|')})($|[^a-z])`, 'i');
+
 const STOP = new Set(('i im id would like want wanted need looking look for find get buy buying some a an the pair pairs of one two please ' +
   'from in at on with and or to my me shop shops store online uk english british england cheap new nice good decent ' +
   'size sized waist leg length under below less than no more max maximum spend budget up around about pounds quid gbp ' +
@@ -148,9 +180,9 @@ const CUR_WORD = '(?:pounds|quid|gbp|dollars?|bucks|usd|cad|aud|nzd|euros?|eur)'
 
 export function parseRequest(text) {
   const raw = String(text || '').trim().slice(0, 300);
-  const t = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' ';
+  let t = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' ';
   // country: only when the request names one ("jeans from US shops"); otherwise the shopper's chosen country is used
-  const out = { raw, country: countryInText(raw), colour: null, item: null, keyword: null, keywordSearch: null, modifiers: [], styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
+  const out = { raw, country: countryInText(raw), brand: null, model: null, colour: null, item: null, keyword: null, keywordSearch: null, modifiers: [], styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
 
   // price (in the search country's currency; the symbol typed isn't converted)
   const P = '(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)';
@@ -165,6 +197,25 @@ export function parseRequest(text) {
     if (m) out.maxPrice = num(m[1]);
     m = t.match(new RegExp(`(?:over|above|more than|at least|from)\\s*${CUR}\\s*${P}`));
     if (m && num(m[1]) !== out.maxPrice) out.minPrice = num(m[1]);
+  }
+
+  // brand (taken out first, so "Stone Island" isn't the colour stone and "New Balance" isn't "new")
+  for (const [alias, brand] of BRAND_ALIASES) {
+    // "palace" / "supreme" / "champion" / "represent" / "on" are ordinary words too: only with capitals or a clothing word nearby
+    const re = new RegExp(`(^|[^a-z])${brandPattern(alias)}(?=$|[^a-z])`, 'i');
+    if (!re.test(t)) continue;
+    // ordinary words too ("a supreme hoodie", "boss"): only when written with a capital, or first in the request
+    if (AMBIGUOUS_BRANDS.has(alias)) {
+      const at = raw.search(new RegExp(`(^|[^a-z])${brandPattern(alias)}(?=$|[^a-z])`, 'i'));
+      const word = raw.slice(at).replace(/^[^a-z]*/i, '');
+      if (at > 0 && !/^[A-Z]/.test(word)) continue;
+    }
+    out.brand = brand;
+    // model number right after the brand: "New Balance 550", "Asics Gel 1130", "Levi's 501"
+    const mdl = t.match(new RegExp(`(?:^|[^a-z])${brandPattern(alias)}\\s+((?:[a-z]{1,4}\\s)?\\d{3,4}[a-z]?\\d?)(?=$|[^a-z0-9])`, 'i'));
+    if (mdl) { out.model = mdl[1].trim(); t = t.replace(mdl[1], ' '); }
+    t = t.replace(re, '$1 ');
+    break;
   }
 
   // gender
@@ -252,6 +303,7 @@ export function searchText(req, { gender = true, term } = {}) {
   const g = gender === true ? req.gender : gender || null;
   return [
     g === 'men' ? 'mens' : g === 'women' ? 'womens' : '',
+    req.brand, req.model,
     req.colour,
     ...(req.styles || []).filter(s => !SOFT_STYLES.has(s)),
     ...(req.modifiers || []),
@@ -283,7 +335,7 @@ export function withCountry(parsed, chosen) {
 }
 
 export function hasSomethingToFind(req) {
-  return !!(req.item || req.keyword || req.colour);
+  return !!(req.item || req.keyword || req.colour || req.brand);
 }
 
 export function describeSize(size) {
