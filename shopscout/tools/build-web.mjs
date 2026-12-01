@@ -10,7 +10,7 @@ const out = resolve(process.argv[2] || join(root, 'dist-web'));
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'lib'), { recursive: true });
 cpSync(join(root, 'web'), out, { recursive: true });
-for (const f of ['parse.js', 'match.js', 'countries.js', 'sizes.js']) cpSync(join(root, 'lib', f), join(out, 'lib', f));
+for (const f of ['parse.js', 'match.js', 'countries.js', 'sizes.js', 'brandsites.js']) cpSync(join(root, 'lib', f), join(out, 'lib', f));
 
 // Each build's files get a version tag (app.js?v=...), so a phone never mixes an old saved copy
 // of one file with a new copy of another after an update.

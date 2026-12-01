@@ -1,6 +1,7 @@
 // Checks a product against the shopper's request and builds the result card.
 import { ITEMS, STYLES, SOFT_STYLES, COLOUR_FAMILY, brandRegex } from './parse.js';
 import { currencyOf } from './countries.js';
+import { brandLink } from './brandsites.js';
 
 // "beige" also matches stone / sand / natural... as shops name them
 export function colourRegex(colour) {
@@ -162,9 +163,16 @@ export function judge(p, req, shop) {
   if (req.maxPrice != null && price > req.maxPrice + 0.001) return { reject: 'price' };
   if (req.minPrice != null && price < req.minPrice - 0.001) return { reject: 'price' };
 
+  // searched for a big brand: the card opens the brand's own website (searched for this product),
+  // unless this shop is the brand's own store
+  const own = req.brand && brandRegex(req.brand).test(shop.name || '');
+  const official = req.brand && !own ? brandLink(req.brand, p.title, req.country, new RegExp(brandRegex(req.brand).source, 'gi')) : null;
+
   return {
     card: {
       shop: shop.name,
+      brandUrl: official?.url || null,
+      brandSite: official?.site || null,
       shopId: shop.id,
       title: p.title,
       // the maker, when it isn't the shop itself (shown on the card: "Goodhood · Nike")

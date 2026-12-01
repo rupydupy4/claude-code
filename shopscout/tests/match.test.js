@@ -154,3 +154,14 @@ test('the brand name itself is not the item', () => {
   assert.equal(judge({ ...base, title: 'Polo Ralph Lauren Button Down Flannel Shirt' }, req, shop).reject, 'item');
   assert.ok(judge({ ...base, title: 'Polo Ralph Lauren Custom Fit Polo Shirt' }, req, shop).card);
 });
+
+test('brand searches link to the brand site, with the shop kept', () => {
+  const req = parseRequest('Nike hoodie');
+  const p = { title: 'Nike Park 20 Pullover Fleeced Hoodie', brand: 'Nike', url: 'https://shop.example/p/x', currency: 'GBP', price: 40, inStock: true, variants: [] };
+  const c = judge(p, req, { id: 'pd', name: 'Pro:Direct Sport' }).card;
+  assert.equal(c.brandUrl, 'https://www.nike.com/gb/w?q=Park%2020%20Pullover%20Fleeced%20Hoodie');
+  assert.equal(c.brandSite, 'nike.com');
+  assert.equal(c.url, 'https://shop.example/p/x');
+  assert.equal(judge(p, parseRequest('hoodie'), { name: 'X' }).card.brandUrl, null);          // no brand asked for
+  assert.equal(judge({ ...p, title: 'Basic Tee', brand: 'Stüssy' }, parseRequest('stussy tee'), { name: 'Stüssy' }).card.brandUrl, null); // the brand's own shop
+});

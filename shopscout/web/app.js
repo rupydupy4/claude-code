@@ -393,8 +393,9 @@ function render(final) {
       </div>
       <div class="body">
         <div class="meta"><span class="shopname">${esc(c.shop)}${c.brand ? ` · ${esc(brandName(c.brand))}` : ''}</span><span>${esc(side(c.gender))}</span></div>
-        <h3 class="title"><a href="${esc(shopLink(c))}" target="_blank" rel="noopener">${esc(c.title)}</a></h3>
+        <h3 class="title"><a href="${esc(c.brandUrl || shopLink(c))}" target="_blank" rel="noopener">${esc(c.title)}</a></h3>
         <div class="price">${money(c.price, c.currency)}${off ? `<span class="was">${money(c.wasPrice, c.currency)}</span>` : ''}</div>
+        ${c.brandUrl ? `<div class="via"><span>Opens ${esc(c.brandSite)}</span><a href="${esc(shopLink(c))}" target="_blank" rel="noopener">Buy at ${esc(c.shop)} ›</a></div>` : ''}
         ${sizeBadge(c)}
         ${c.size.labels?.length && c.size.status === 'in_stock' ? `<div class="sizes">${esc(c.size.labels.slice(0, 4).join(' · '))}</div>` : ''}
       </div>
