@@ -1,24 +1,47 @@
-// Shops built on Shopify (Crew, Lyle & Scott, Farah, T.M. Lewin, Ted Baker).
+// Shops built on Shopify: Crew, Lyle & Scott, Farah, Ted Baker... and most of the shops outside the UK.
 // 1. open the shop's search page in the background browser (they build results in the browser),
+//    set to the search's country, as a shopper would pick it in the shop's country menu,
 // 2. pick the most likely products,
 // 3. read each product's own data file (/products/<name>.js — what the shop's pages use)
 //    for the exact name, price, photo and stock in every size.
 import { withPage } from '../lib/browser.js';
 import { linkScore, judge } from '../lib/match.js';
 import { searchQueries } from '../lib/parse.js';
+import { validCountry, currencyOf, DEFAULT_COUNTRY } from '../lib/countries.js';
 
-const UK = [{ name: 'localization', value: 'GB' }, { name: 'cart_currency', value: 'GBP' }];
+const countryCookies = cc => [{ name: 'localization', value: cc }, { name: 'cart_currency', value: currencyOf(cc) }];
+
+// If the shop still shows another country (many pick one from the visitor's location), use the shop's
+// own country menu: Shopify's standard /localization form, then reload the search page.
+async function chooseCountry(page, cc, url) {
+  const now = await page.evaluate(() => ({ country: window.Shopify?.country || null, currency: window.Shopify?.currency?.active || null })).catch(() => ({}));
+  if (!now.country || (now.country === cc && now.currency === currencyOf(cc))) return;
+  await page.evaluate(async (cc) => {
+    const body = new URLSearchParams({ form_type: 'localization', utf8: '✓', _method: 'put', country_code: cc, return_to: '/' });
+    await fetch((window.Shopify?.routes?.root || '/') + 'localization', { method: 'POST', body, headers: { 'content-type': 'application/x-www-form-urlencoded' } }).catch(() => {});
+  }, cc);
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.waitForTimeout(800);
+}
 
 export function shopifyShop(cfg) {
+  const searchUrl = cfg.searchUrl || (q => `https://${cfg.domain}/search?q=${encodeURIComponent(q)}&type=product`);
   return {
     kind: 'shopify',
     ...cfg,
+    searchUrl,
     browser: true,
     async search(req, { maxPages = cfg.maxPages || 8 } = {}) {
+      const cc = validCountry(req.country) || DEFAULT_COUNTRY;
+      const currency = currencyOf(cc);
       // these shops' search boxes work best with just colour + item (men's/women's is filtered afterwards)
       const qs = searchQueries(req, { gender: false }).map(x => x.q);
-      const url = cfg.searchUrl(qs[0]);
+      // Shopify's standard ?country= setting, on top of the cookie (some shops remember the visitor's location)
+      const u = new URL(searchUrl(qs[0]));
+      u.searchParams.set('country', cc);
+      const url = u.href;
       const data = await withPage(url, async page => {
+        await chooseCountry(page, cc, url);
         // the shop's own instant search (what its search box uses) gives the most relevant products;
         // one call per phrase ("ski pants", "salopettes"), taking turns between them
         const suggested = await page.evaluate(async (qs) => {
@@ -58,9 +81,9 @@ export function shopifyShop(cfg) {
           }
           return { out, currency: window.Shopify?.currency?.active || null };
         }, ranked);
-      }, { cookies: UK, settleMs: 800 });
+      }, { cookies: countryCookies(cc), settleMs: 800, country: cc });
 
-      if (data.currency && data.currency !== 'GBP') throw new Error(`shop showed prices in ${data.currency}`);
+      if (data.currency && data.currency !== currency) throw new Error(`shop showed prices in ${data.currency}, not ${currency}`);
       const cards = [];
       const rejected = {};
       for (const { url: u, json: p, error } of data.out) {
@@ -74,7 +97,7 @@ export function shopifyShop(cfg) {
           category: p.type || null,
           url: u,
           image: p.featured_image ? (p.featured_image.startsWith('//') ? 'https:' + p.featured_image : p.featured_image) : null,
-          currency: 'GBP',
+          currency,
           price: p.price / 100,
           inStock: p.available,
           variants: (p.variants || []).map(v => ({

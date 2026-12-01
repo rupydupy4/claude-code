@@ -98,20 +98,21 @@ if (!process.env.SHOPSCOUT_NO_BROWSER) {
       searchUrl: q => `https://www.crewclothing.co.uk/search?q=${enc(q)}&type=product`,
     }),
     shopifyShop({
-      id: 'lyleandscott', name: 'Lyle & Scott', domain: 'lyleandscott.com', sells: 'men',
+      id: 'lyleandscott', name: 'Lyle & Scott', domain: 'lyleandscott.com', sells: 'men', countries: ['GB', 'IE'],
       searchUrl: q => `https://www.lyleandscott.com/search?q=${enc(q)}&type=product`,
     }),
     shopifyShop({
-      id: 'farah', name: 'Farah', domain: 'farah.co.uk',
+      id: 'farah', name: 'Farah', domain: 'farah.co.uk', countries: ['GB', 'IE'],
       searchUrl: q => `https://www.farah.co.uk/search?q=${enc(q)}&type=product`,
     }),
     shopifyShop({
       id: 'tmlewin', name: 'T.M. Lewin', domain: 'tmlewin.co.uk',
-      searchUrl: q => `https://www.tmlewin.co.uk/search?q=${enc(q)}&type=product&country=GB`,
+      searchUrl: q => `https://www.tmlewin.co.uk/search?q=${enc(q)}&type=product`,
     }),
     shopifyShop({
-      id: 'tedbaker', name: 'Ted Baker', domain: 'tedbaker.com',
-      searchUrl: q => `https://www.tedbaker.com/search?q=${enc(q)}&type=product&country=GB`,
+      // the country is chosen by the reader (cookie / the shop's country menu), not in the address
+      id: 'tedbaker', name: 'Ted Baker', domain: 'tedbaker.com', countries: ['GB', 'US'],
+      searchUrl: q => `https://www.tedbaker.com/search?q=${enc(q)}&type=product`,
     }),
     browserTilesShop({
       id: 'charlestyrwhitt', name: 'Charles Tyrwhitt', domain: 'charlestyrwhitt.com',
@@ -119,6 +120,46 @@ if (!process.env.SHOPSCOUT_NO_BROWSER) {
       productLink: /^\/uk\/[a-z0-9-]+\/[A-Z0-9]{6,}\.html$/,
     }),
   );
+
+  // Shops outside the UK (all Shopify; each checked live 2026-12-01 to show the right country's prices).
+  // [id, name, domain, countries, extra]
+  const GLOBAL = [
+    // United States
+    ['allbirds-us', 'Allbirds', 'www.allbirds.com', ['US']],
+    ['kith', 'Kith', 'kith.com', ['US', 'CA']],
+    ['aimeleondore', 'Aimé Leon Dore', 'www.aimeleondore.com', ['US']],
+    ['taylorstitch', 'Taylor Stitch', 'www.taylorstitch.com', ['US'], { sells: 'men' }],
+    ['outerknown', 'Outerknown', 'www.outerknown.com', ['US']],
+    ['cotopaxi', 'Cotopaxi', 'www.cotopaxi.com', ['US']],
+    ['faherty', 'Faherty', 'fahertybrand.com', ['US']],
+    ['stussy', 'Stüssy', 'www.stussy.com', ['US']],
+    ['marinelayer', 'Marine Layer', 'www.marinelayer.com', ['US']],
+    ['psychobunny', 'Psycho Bunny', 'www.psychobunny.com', ['US'], { sells: 'men' }],
+    ['represent', 'Represent', 'www.representclo.com', ['US']],
+    ['princesspolly-us', 'Princess Polly', 'us.princesspolly.com', ['US'], { sells: 'women' }],
+    ['goodamerican', 'Good American', 'www.goodamerican.com', ['US'], { sells: 'women' }],
+    // Canada
+    ['frankandoak', 'Frank And Oak', 'www.frankandoak.com', ['CA']],
+    ['kotn', 'Kotn', 'kotn.com', ['CA']],
+    ['duer', 'Duer', 'duer.com', ['CA'], { path: '/en-ca' }], // its Canadian store has its own address
+    ['allbirds-ca', 'Allbirds', 'www.allbirds.ca', ['CA']],
+    // Australia
+    ['culturekings', 'Culture Kings', 'www.culturekings.com.au', ['AU']],
+    ['princesspolly-au', 'Princess Polly', 'www.princesspolly.com.au', ['AU'], { sells: 'women' }],
+    ['universalstore', 'Universal Store', 'www.universalstore.com', ['AU']],
+    ['allbirds-au', 'Allbirds', 'www.allbirds.com.au', ['AU']],
+    ['beginningboutique', 'Beginning Boutique', 'www.beginningboutique.com.au', ['AU'], { sells: 'women' }],
+    // New Zealand
+    ['huffer', 'Huffer', 'www.huffer.co.nz', ['NZ']],
+    ['kowtow', 'Kowtow', 'nz.kowtowclothing.com', ['NZ']],
+    ['ruby', 'Ruby', 'www.rubynz.com', ['NZ'], { sells: 'women' }],
+    // Ireland (euro)
+    ['pangaia', 'Pangaia', 'pangaia.com', ['IE']],
+  ];
+  for (const [id, name, host, countries, { path = '', ...extra } = {}] of GLOBAL) {
+    SHOPS.push(shopifyShop({ id, name, domain: host.replace(/^(www|us|nz)\./, ''), countries, ...extra,
+      searchUrl: q => `https://${host}${path}/search?q=${enc(q)}&type=product` }));
+  }
 }
 
 // Shops that refuse automated visits even from a real browser ("Access Denied" / human checks),

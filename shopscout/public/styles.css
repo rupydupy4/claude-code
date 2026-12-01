@@ -36,6 +36,16 @@
   color-scheme: dark;
 }
 
+/* country picker in the header */
+.country-pick { position: relative; display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-size: 14px; font-weight: 500; border-radius: 10px; padding: 5px 8px; transition: background .15s; cursor: pointer; }
+.country-pick:hover { background: var(--surface); }
+.country-pick svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.country-pick select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; padding: 0 2px 0 0; max-width: 150px; text-overflow: ellipsis; }
+.country-pick select:focus-visible { outline: none; }
+.country-pick:focus-within { outline: 2px solid var(--ink); outline-offset: 1px; }
+.country-pick select option { color: #111; background: #fff; }
+@media (max-width: 640px) { .country-pick select { max-width: 96px; } .country-pick { padding: 5px 4px; } }
+
 /* light / dark switch in the header (theme.js) */
 .theme-btn { width: 34px; height: 34px; display: inline-grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--ink); cursor: pointer; padding: 0; transition: background .15s; }
 .theme-btn:hover { background: var(--surface); }

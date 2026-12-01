@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { readJson, writeJson } from './store.js';
 import { hashPassword, verifyPassword } from './auth.js';
+import { DEFAULT_COUNTRY, validCountry } from './countries.js';
 
 const FILE = 'users.json';
 const db = readJson(FILE, { byId: {}, byEmail: {}, byGoogle: {} });
@@ -99,17 +100,22 @@ export function publicUser(u) {
 }
 
 /* ---------- saved searches ---------- */
+// Each saved search is for one country (searches saved before countries existed are UK ones).
+const countryOfSaved = s => s.country || DEFAULT_COUNTRY;
+const sameSearch = (s, q, country) => s.q.toLowerCase() === normQ(q).toLowerCase() && countryOfSaved(s) === (validCountry(country) || DEFAULT_COUNTRY);
+
 export function listSaved(uid) {
-  return (getUser(uid)?.saved || []).map(s => ({ id: s.id, q: s.q, alerts: s.alerts, createdAt: s.createdAt, lastRun: s.lastRun, lastCount: s.lastCount, seen: s.seen.length }));
+  return (getUser(uid)?.saved || []).map(s => ({ id: s.id, q: s.q, country: countryOfSaved(s), alerts: s.alerts, createdAt: s.createdAt, lastRun: s.lastRun, lastCount: s.lastCount, seen: s.seen.length }));
 }
 
-export function addSaved(uid, q, seen = []) {
+export function addSaved(uid, q, seen = [], country = DEFAULT_COUNTRY) {
   const u = getUser(uid); if (!u) throw new Error('Not signed in.');
   q = normQ(q); if (!q) throw new Error('Nothing to save.');
-  const existing = u.saved.find(s => s.q.toLowerCase() === q.toLowerCase());
+  country = validCountry(country) || DEFAULT_COUNTRY;
+  const existing = u.saved.find(s => sameSearch(s, q, country));
   if (existing) return existing;
   if (u.saved.length >= MAX_SAVED) throw new Error(`You can save up to ${MAX_SAVED} searches. Remove one first.`);
-  const s = { id: id(), q, alerts: true, createdAt: Date.now(), lastRun: seen.length ? Date.now() : null, lastCount: seen.length || null, seen: [...new Set(seen.map(String))].slice(0, MAX_SEEN) };
+  const s = { id: id(), q, country, alerts: true, createdAt: Date.now(), lastRun: seen.length ? Date.now() : null, lastCount: seen.length || null, seen: [...new Set(seen.map(String))].slice(0, MAX_SEEN) };
   u.saved.unshift(s); save();
   return s;
 }
@@ -138,8 +144,8 @@ export function recordRun(uid, sid, cards) {
   return fresh;
 }
 
-export function seenFor(uid, q) {
-  const s = getUser(uid)?.saved.find(x => x.q.toLowerCase() === normQ(q).toLowerCase());
+export function seenFor(uid, q, country) {
+  const s = getUser(uid)?.saved.find(x => sameSearch(x, q, country));
   return s ? { id: s.id, seen: s.seen } : null;
 }
 
@@ -147,7 +153,7 @@ export function seenFor(uid, q) {
 export function dueSearches(everyMs) {
   const now = Date.now(), out = [];
   for (const u of Object.values(db.byId)) for (const s of u.saved) {
-    if (s.alerts && (!s.lastRun || now - s.lastRun >= everyMs)) out.push({ uid: u.id, sid: s.id, q: s.q, lastRun: s.lastRun || 0 });
+    if (s.alerts && (!s.lastRun || now - s.lastRun >= everyMs)) out.push({ uid: u.id, sid: s.id, q: s.q, country: countryOfSaved(s), lastRun: s.lastRun || 0 });
   }
   return out.sort((a, b) => a.lastRun - b.lastRun);
 }
@@ -156,7 +162,7 @@ export function dueSearches(everyMs) {
 export function addAlert(uid, sid, q, items) {
   const u = getUser(uid); if (!u) return null;
   const a = { id: id(), sid, q, at: Date.now(), read: false,
-    items: items.slice(0, 8).map(c => ({ title: c.title, shop: c.shop, shopId: c.shopId, price: c.price, wasPrice: c.wasPrice || null, url: c.url, image: c.image, size: c.size })) };
+    items: items.slice(0, 8).map(c => ({ title: c.title, shop: c.shop, shopId: c.shopId, price: c.price, currency: c.currency || 'GBP', wasPrice: c.wasPrice || null, url: c.url, image: c.image, size: c.size })) };
   a.total = items.length;
   u.alerts.unshift(a);
   u.alerts = u.alerts.slice(0, MAX_ALERTS);

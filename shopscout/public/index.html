@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ShopScout</title>
-  <meta name="description" content="Say what you want to buy. ShopScout checks UK shops and shows what fits your size and budget.">
+  <meta name="description" content="Say what you want to buy. ShopScout checks the shops in your country and shows what fits your size and budget.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23141414'/><path d='M9 22l6-12 2 7 6-6' fill='none' stroke='%23f2c230' stroke-width='3.2' stroke-linecap='square'/></svg>">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -21,7 +21,11 @@
     <div class="wrap top-inner">
       <a class="brand" href="/" aria-label="ShopScout home">Shop<b>Scout</b></a>
       <div class="top-right">
-        <span class="top-note" id="shopCount"></span>
+        <label class="country-pick" title="Which country's shops to search">
+          <span class="sr">Shopping in</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+          <select id="countrySel"><option>UK</option></select>
+        </label>
         <a class="acct-link" id="acctLink" href="/account?mode=login">Sign in</a>
       </div>
     </div>
@@ -29,18 +33,18 @@
 
   <main class="wrap">
     <section class="hero">
-      <h1>Find it across UK shops.</h1>
-      <p class="lede">Say what you want, with your size and budget. We'll check the shops for you.</p>
+      <h1>Find it, wherever you shop.</h1>
+      <p class="lede">Say what you want, with your size and budget. We'll check the shops in your country for you.</p>
       <form id="form" class="ask" autocomplete="off">
         <label for="q" class="sr">What are you looking for?</label>
         <textarea id="q" rows="1" placeholder="What are you looking for?"></textarea>
         <button type="submit" id="go">Search</button>
       </form>
       <div class="examples" id="examples" aria-label="Example requests">
+        <button type="button">Black hoodie</button>
+        <button type="button">Men's jeans, 34 waist</button>
+        <button type="button">Women's black dress</button>
         <button type="button">Salopettes</button>
-        <button type="button">Black jeans, 34 waist</button>
-        <button type="button">Navy chinos under £30</button>
-        <button type="button">Women's ski jacket</button>
       </div>
       <div class="saved" id="saved" hidden>
         <h2>Saved searches</h2>
@@ -89,7 +93,7 @@
     </section>
 
     <section class="how" id="how">
-      <p id="shopNames">Live prices and stock from UK shops. No sponsored results.</p>
+      <p id="shopNames">Live prices and stock straight from the shops. No sponsored results.</p>
     </section>
   </main>
 

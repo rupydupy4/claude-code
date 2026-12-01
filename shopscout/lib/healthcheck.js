@@ -1,7 +1,8 @@
 // Daily automatic check of every switched-on shop with a standard search, so broken shops
 // show up in the dashboard even when nobody has searched recently.
 import { activeShops } from '../shops/registry.js';
-import { parseRequest } from './parse.js';
+import { parseRequest, withCountry } from './parse.js';
+import { shopCountries } from './countries.js';
 import { runShop } from './searcher.js';
 import { readJson, writeJson } from './store.js';
 
@@ -15,7 +16,6 @@ export async function checkAllShops() {
   if (running) return state.lastResult;
   running = true;
   const started = Date.now();
-  const parsed = parseRequest('black trousers');
   const shops = activeShops();
   const failing = [];
   let ok = 0;
@@ -24,6 +24,8 @@ export async function checkAllShops() {
     const worker = async () => {
       while (queue.length) {
         const shop = queue.shift();
+        // each shop is checked in the first country it sells to (UK shops in the UK, US shops in the US...)
+        const parsed = withCountry(parseRequest('black trousers'), shopCountries(shop)[0]);
         try { await runShop(shop, parsed, { test: true, useCache: false }); ok++; }
         catch (e) { failing.push({ id: shop.id, name: shop.name, error: e.message }); }
       }

@@ -1,7 +1,10 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => '£' + (Number.isInteger(n) ? n : Number(n).toFixed(2));
+// prices in the currency of the country the saved search is for (alerts saved before had pounds)
+const LOCALE = { GBP: 'en-GB', USD: 'en-US', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', EUR: 'en-IE' };
+const money = (n, currency = 'GBP') => new Intl.NumberFormat(LOCALE[currency] || 'en-GB', { style: 'currency', currency, minimumFractionDigits: Number.isInteger(+n) ? 0 : 2 }).format(n);
 const LOCAL_KEY = 'shopscout_saved_v1';
+const COUNTRY_NAMES = { GB: 'United Kingdom', US: 'United States', CA: 'Canada', AU: 'Australia', NZ: 'New Zealand', IE: 'Ireland' };
 let mode = 'signup';
 let me = null;
 
@@ -57,7 +60,7 @@ async function importLocalSaved() {
   try { local = JSON.parse(localStorage.getItem(LOCAL_KEY)) || []; } catch { /* none */ }
   if (!local.length) return;
   try {
-    await api('/saved/import', { body: { items: local.map(s => ({ q: s.q, seen: s.seen || [] })) } });
+    await api('/saved/import', { body: { items: local.map(s => ({ q: s.q, country: s.country || 'GB', seen: s.seen || [] })) } });
     localStorage.removeItem(LOCAL_KEY);
   } catch { /* keep them on the device */ }
 }
@@ -102,7 +105,7 @@ async function loadAlerts() {
       <div class="minirow">${a.items.map(c => `
         <a class="mini" href="/go?s=${encodeURIComponent(c.shopId)}&p=${encodeURIComponent(c.price)}&u=${encodeURIComponent(c.url)}" target="_blank" rel="noopener">
           ${c.image ? `<img src="${esc(c.image)}" alt="" referrerpolicy="no-referrer">` : '<span class="noimg"></span>'}
-          <div><b>${money(c.price)}</b><span>${esc(c.shop)} · ${esc(c.title)}</span></div>
+          <div><b>${money(c.price, c.currency)}</b><span>${esc(c.shop)} · ${esc(c.title)}</span></div>
         </a>`).join('')}</div>
     </div>`).join('')
     : '<p class="empty-note">Nothing new yet. When one of your saved searches finds new products, they appear here.</p>';
@@ -113,8 +116,8 @@ async function loadSaved() {
   const { saved } = await api('/saved');
   $('#savedList').innerHTML = saved.length ? saved.map(s => `
     <div class="saved-row" data-id="${esc(s.id)}">
-      <a class="q" href="/?q=${encodeURIComponent(s.q)}">${esc(s.q)}</a>
-      <div class="meta">Checked ${esc(ago(s.lastRun))}${s.lastCount != null ? ` · ${s.lastCount} found` : ''}</div>
+      <a class="q" href="/?q=${encodeURIComponent(s.q)}&country=${encodeURIComponent(s.country || 'GB')}">${esc(s.q)}</a>
+      <div class="meta">${esc(COUNTRY_NAMES[s.country] || 'United Kingdom')} · Checked ${esc(ago(s.lastRun))}${s.lastCount != null ? ` · ${s.lastCount} found` : ''}</div>
       <div class="acts">
         <label class="switch"><input type="checkbox" data-act="alerts" ${s.alerts ? 'checked' : ''}> Alerts</label>
         <button type="button" class="linkish" data-act="check">Check now</button>

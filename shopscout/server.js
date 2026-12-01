@@ -5,7 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, join, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseRequest, describeSize, hasSomethingToFind } from './lib/parse.js';
+import { parseRequest, describeSize, hasSomethingToFind, withCountry } from './lib/parse.js';
+import { COUNTRIES, validCountry, shopSells, shopCountries } from './lib/countries.js';
 import { BLOCKED } from './shops/index.js';
 import {
   activeShops, allShops, findShop, setEnabled, addCustomShop, removeCustomShop, cleanShopConfig, buildShop, customConfig,
@@ -87,7 +88,7 @@ function shopRow({ shop, enabled }, clicks = clickSummary()) {
     affiliate: affiliateFor(shop.id),
     id: shop.id, name: shop.name, domain: shop.domain, enabled,
     kind: shop.kind, kindLabel: KINDS[shop.kind] || shop.kind,
-    sells: shop.sells || 'all', added: !!shop.added, browser: !!shop.browser, feed: shop.feed ? feedInfo(shop.id) : null,
+    sells: shop.sells || 'all', countries: shopCountries(shop), added: !!shop.added, browser: !!shop.browser, feed: shop.feed ? feedInfo(shop.id) : null,
     searchUrl: shop.searchUrlTemplate || null,
     config: shop.added && !shop.feed ? customConfig(shop.id) : null,
     health: shopHealth(shop.id),
@@ -180,7 +181,7 @@ async function handleAdmin(req, res, url) {
     const { errors, config } = cleanShopConfig(body);
     if (!errors.length && !publicAddress(config.searchUrl)) errors.push('That address is not a public shop website.');
     if (errors.length) return json(res, 400, { error: errors.join(' ') });
-    const parsed = parseRequest(body.q || 'black trousers');
+    const parsed = withCountry(parseRequest(body.q || 'black trousers'), 'GB');
     const s = Date.now();
     try {
       const r = await buildShop(config).search(parsed);
@@ -218,7 +219,7 @@ async function handleAdmin(req, res, url) {
     }
     if (m[3] === 'test' && req.method === 'POST') {
       const body = await readBody(req);
-      const parsed = parseRequest(body.q || 'black trousers');
+      const parsed = withCountry(parseRequest(body.q || 'black trousers'), validCountry(body.country) && shopSells(shop, body.country) ? body.country : shopCountries(shop)[0]);
       try {
         const r = await runShop(shop, parsed, { test: true, useCache: false });
         return json(res, 200, { ok: true, ms: r.ms, looked: r.looked, rejected: r.rejected, cards: r.cards.slice(0, 8), health: shopHealth(shop.id) });
@@ -296,15 +297,15 @@ async function handleAccount(req, res, url) {
 
   if (path === '/saved' && req.method === 'GET') return json(res, 200, { saved: users.listSaved(uid) });
   if (path === '/saved' && req.method === 'POST') {
-    const { q, seen } = await readBody(req, 200_000);
-    try { const s = users.addSaved(uid, q, Array.isArray(seen) ? seen : []); return json(res, 200, { ok: true, id: s.id }); }
+    const { q, seen, country } = await readBody(req, 200_000);
+    try { const s = users.addSaved(uid, q, Array.isArray(seen) ? seen : [], country); return json(res, 200, { ok: true, id: s.id }); }
     catch (e) { return json(res, 400, { error: e.message }); }
   }
   if (path === '/saved/import' && req.method === 'POST') {
     const { items } = await readBody(req, 1_000_000);
     let added = 0;
     for (const it of (Array.isArray(items) ? items : []).slice(0, 20)) {
-      try { users.addSaved(uid, it.q, Array.isArray(it.seen) ? it.seen : []); added++; } catch { /* full or empty */ }
+      try { users.addSaved(uid, it.q, Array.isArray(it.seen) ? it.seen : [], it.country); added++; } catch { /* full or empty */ }
     }
     return json(res, 200, { ok: true, added });
   }
@@ -319,7 +320,7 @@ async function handleAccount(req, res, url) {
       if (!allowed('check|' + uid, 10, 3600 * 1000)) return json(res, 429, { error: 'Checked a lot just now. Try again later.' });
       const s = users.listSaved(uid).find(x => x.id === sm[1]);
       if (!s) return json(res, 404, { error: 'No such saved search.' });
-      const fresh = await checkSaved({ uid, sid: s.id, q: s.q });
+      const fresh = await checkSaved({ uid, sid: s.id, q: s.q, country: s.country });
       return json(res, 200, { ok: true, newCount: fresh.length });
     }
   }
@@ -349,7 +350,8 @@ async function handleSearch(req, res, url) {
   const ip = clientIp(req);
   if (!allowed('search|' + ip, SEARCH_LIMIT, 10 * 60 * 1000)) return json(res, 429, { error: 'You\'ve searched a lot in the last few minutes. Please wait a little and try again.' });
   const q = (url.searchParams.get('q') || '').slice(0, 300);
-  const parsed = parseRequest(q);
+  // the country named in the request, else the one picked in the app, else the UK
+  const parsed = withCountry(parseRequest(q), url.searchParams.get('country'));
   res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' });
   const send = o => res.write(JSON.stringify(o) + '\n');
   send({ type: 'parsed', parsed });
@@ -359,7 +361,7 @@ async function handleSearch(req, res, url) {
   }
   // a signed-in person re-running one of their saved searches: tag products they haven't seen
   const me = userFrom(req);
-  const saved = me ? users.seenFor(me.user.id, q) : null;
+  const saved = me ? users.seenFor(me.user.id, q, parsed.country) : null;
   const seen = saved?.seen?.length ? new Set(saved.seen) : null;
 
   const t0 = Date.now();
@@ -419,7 +421,15 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (url.pathname === '/api/shops') {
-      return json(res, 200, { shops: activeShops().map(s => ({ id: s.id, name: s.name, domain: s.domain })), blocked: BLOCKED });
+      // ?country=US -> only the shops that sell there; always the list of countries for the picker
+      const cc = validCountry(url.searchParams.get('country'));
+      const shops = activeShops().filter(s => !cc || shopSells(s, cc));
+      const counts = Object.fromEntries(Object.keys(COUNTRIES).map(c => [c, activeShops().filter(s => shopSells(s, c)).length]));
+      return json(res, 200, {
+        shops: shops.map(s => ({ id: s.id, name: s.name, domain: s.domain, countries: shopCountries(s) })),
+        countries: Object.entries(COUNTRIES).map(([code, c]) => ({ code, name: c.name, short: c.short, currency: c.currency, locale: c.locale, shops: counts[code] })),
+        blocked: BLOCKED,
+      });
     }
 
     // "View at shop" goes through here: count the click, then forward to the shop

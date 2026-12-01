@@ -12,7 +12,8 @@ export function browserTilesShop(cfg) {
     browser: true,
     async search(req) {
       const q = searchText(req, { gender: false });
-      const tiles = await withPage(cfg.searchUrl(q), page => readTiles(page, cfg.productLink), { settleMs: cfg.settleMs || 2500 });
+      // reads £ prices from the cards, so these shops are UK-only (no `countries` set)
+      const tiles = await withPage(cfg.searchUrl(q), page => readTiles(page, cfg.productLink), { settleMs: cfg.settleMs || 2500, country: 'GB' });
       const cards = [];
       const rejected = {};
       for (const t of tiles.slice(0, 40)) {

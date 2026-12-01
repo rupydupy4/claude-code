@@ -1,5 +1,6 @@
 // Checks a product against the shopper's request and builds the result card.
 import { ITEMS, STYLES, SOFT_STYLES, COLOUR_FAMILY } from './parse.js';
+import { currencyOf } from './countries.js';
 
 // "beige" also matches stone / sand / natural... as shops name them
 export function colourRegex(colour) {
@@ -142,7 +143,9 @@ export function judge(p, req, shop) {
   const pool = (size.variants || variants).map(v => v.price).filter(x => x != null);
   const price = pool.length ? Math.min(...pool) : p.price;
   if (price == null) return { reject: 'price unknown' };
-  if (p.currency && p.currency !== 'GBP') return { reject: 'currency' };
+  // prices must be in the search country's currency (a UK search never shows euro prices, and so on)
+  const currency = currencyOf(req.country);
+  if (p.currency && p.currency !== currency) return { reject: 'currency' };
   if (req.maxPrice != null && price > req.maxPrice + 0.001) return { reject: 'price' };
   if (req.minPrice != null && price < req.minPrice - 0.001) return { reject: 'price' };
 
@@ -156,6 +159,7 @@ export function judge(p, req, shop) {
       url,
       image,
       price,
+      currency,
       wasPrice: p.wasPrice || null,
       size: { status: size.status, match: size.match || null, labels: size.labels || [] },
       rank: (RANK[size.status] ?? 3) + (size.match === 'approx' ? 0.5 : 0) - Math.min(styleBonus, 0.4),

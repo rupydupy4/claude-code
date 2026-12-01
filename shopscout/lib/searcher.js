@@ -1,6 +1,7 @@
 // Runs one request across the shops. Used by live searches, background alert checks and health checks.
 import { activeShops } from '../shops/registry.js';
 import { recordShopRun } from './stats.js';
+import { shopSells } from './countries.js';
 
 const CACHE_MS = 15 * 60 * 1000;
 const SHOP_TIMEOUT_MS = +process.env.SHOP_TIMEOUT_MS || 20000;
@@ -34,7 +35,8 @@ export async function runShop(shop, parsed, { test = false, useCache = true } = 
 export async function searchAll(parsed, { onShop = () => {}, useCache = true } = {}) {
   const all = [];
   let failed = 0, shopsWithResults = 0;
-  await Promise.all(activeShops().map(async shop => {
+  // only the shops that sell to the search's country (parsed.country is set by the caller; UK if not)
+  await Promise.all(activeShops().filter(shop => shopSells(shop, parsed.country)).map(async shop => {
     if (shop.sells && parsed.gender && shop.sells !== parsed.gender) {
       onShop({ shop: shop.id, name: shop.name, ok: true, skipped: shop.sells === 'men' ? 'menswear only' : 'womenswear only', ms: 0, cards: [] });
       return;

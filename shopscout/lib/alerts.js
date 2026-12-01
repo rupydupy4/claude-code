@@ -2,7 +2,8 @@
 // alerts inbox, and send a phone notification (Web Push) when there's something new.
 import webpush from 'web-push';
 import { readJson, writeJson } from './store.js';
-import { parseRequest, hasSomethingToFind } from './parse.js';
+import { parseRequest, hasSomethingToFind, withCountry } from './parse.js';
+import { formatMoney } from './countries.js';
 import { searchAll } from './searcher.js';
 import * as users from './users.js';
 
@@ -41,8 +42,8 @@ const state = { lastTick: null, lastChecked: 0, lastNew: 0 };
 export const alertState = () => ({ ...state, everyHours: EVERY_MS / 3600000, due: users.dueSearches(EVERY_MS).length });
 
 // Check one saved search now. Returns the new products (also stored as an alert + pushed).
-export async function checkSaved({ uid, sid, q }) {
-  const parsed = parseRequest(q);
+export async function checkSaved({ uid, sid, q, country }) {
+  const parsed = withCountry(parseRequest(q), country);
   if (!hasSomethingToFind(parsed)) { users.recordRun(uid, sid, []); return []; }
   // always a fresh look at the shops (not the 15-minute memory), or new products could be missed
   const { cards } = await searchAll(parsed, { useCache: false });
@@ -51,7 +52,7 @@ export async function checkSaved({ uid, sid, q }) {
     const alert = users.addAlert(uid, sid, q, fresh);
     await sendPush(uid, {
       title: `${fresh.length} new match${fresh.length === 1 ? '' : 'es'}`,
-      body: `${q} — from £${Math.min(...fresh.map(c => c.price)).toFixed(2).replace(/\.00$/, '')} at ${[...new Set(fresh.map(c => c.shop))].slice(0, 3).join(', ')}`,
+      body: `${q} — from ${formatMoney(Math.min(...fresh.map(c => c.price)), parsed.country)} at ${[...new Set(fresh.map(c => c.shop))].slice(0, 3).join(', ')}`,
       url: `/account?alert=${alert.id}`,
     });
   }

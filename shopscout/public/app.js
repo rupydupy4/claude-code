@@ -11,7 +11,38 @@ let genderFilter = '';        // '' | 'men' | 'women'
 let seenBefore = null;       // Set of product links seen the last time this saved search ran
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => '£' + (Number.isInteger(n) ? n : n.toFixed(2));
+
+/* ---------- country: which country's shops to search ---------- */
+// Same list as lib/countries.js (the server sends the full list with shop counts too).
+const CURRENCY = { GB: 'GBP', US: 'USD', CA: 'CAD', AU: 'AUD', NZ: 'NZD', IE: 'EUR' };
+const LOCALE = { GBP: 'en-GB', USD: 'en-US', CAD: 'en-CA', AUD: 'en-AU', NZD: 'en-NZ', EUR: 'en-IE' };
+const COUNTRY_KEY = 'shopscout_country';
+let countries = [];   // [{ code, name, currency, shops }]
+let allShops = [];    // every shop, with the countries it sells to
+
+// First visit: guess from the phone's language ("en-US") or time zone; after that, the shopper's pick.
+function guessCountry() {
+  for (const l of navigator.languages || [navigator.language || '']) {
+    const m = /^en-(GB|US|CA|AU|NZ|IE)$/i.exec(l || '');
+    if (m) return m[1].toUpperCase();
+  }
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  if (/^America\/(Toronto|Vancouver|Edmonton|Winnipeg|Halifax|Montreal|Regina|St_Johns)/.test(tz)) return 'CA';
+  if (/^(America\/|US\/)/.test(tz)) return 'US';
+  if (/^Australia\//.test(tz)) return 'AU';
+  if (/^Pacific\/(Auckland|Chatham)/.test(tz)) return 'NZ';
+  if (tz === 'Europe/Dublin') return 'IE';
+  return 'GB';
+}
+let country = (() => { try { const c = localStorage.getItem(COUNTRY_KEY); if (CURRENCY[c]) return c; } catch { /* private mode */ } return guessCountry(); })();
+const countryName = cc => countries.find(c => c.code === cc)?.name || cc;
+// for sentences: "shops in the UK", "in Canada"
+const IN = { GB: 'the UK', US: 'the US', CA: 'Canada', AU: 'Australia', NZ: 'New Zealand', IE: 'Ireland' };
+
+// Prices in the search's currency, written the way the shopper's own country writes them:
+// Australian dollars are "$30" to someone in Australia but "A$30" to someone in the US or UK.
+const money = (n, currency = CURRENCY[current?.parsed?.country || country]) =>
+  new Intl.NumberFormat(LOCALE[CURRENCY[country]] || 'en-GB', { style: 'currency', currency: currency || 'GBP', minimumFractionDigits: Number.isInteger(n) ? 0 : 2 }).format(n);
 const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg>';
 
@@ -23,7 +54,8 @@ function loadLocal() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) 
 function storeSaved(list) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 30))); } catch { /* private mode */ } }
 const loadSaved = () => (account.signedIn ? serverSaved : loadLocal());
 const norm = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
-const findSaved = text => loadSaved().find(s => norm(s.q) === norm(text));
+// a saved search is a request + a country (older ones are UK)
+const findSaved = (text, cc = country) => loadSaved().find(s => norm(s.q) === norm(text) && (s.country || 'GB') === cc);
 
 async function accountApi(path, opts = {}) {
   const res = await fetch('/api/account' + path, {
@@ -61,7 +93,7 @@ function renderSaved() {
   $('#savedList').innerHTML = list.map((s, i) => `
     <div class="saved-item">
       <button type="button" class="run" data-i="${i}">${esc(s.q)}
-        <span class="when">${s.lastRun ? `Checked ${esc(ago(s.lastRun))}${s.lastCount != null ? ` · ${s.lastCount} found` : ''}` : 'Not run yet'}</span>
+        <span class="when">${esc(countryName(s.country || 'GB'))} · ${s.lastRun ? `Checked ${esc(ago(s.lastRun))}${s.lastCount != null ? ` · ${s.lastCount} found` : ''}` : 'Not run yet'}</span>
       </button>
       <button type="button" class="remove" data-i="${i}" aria-label="Remove saved search">×</button>
     </div>`).join('');
@@ -74,30 +106,32 @@ $('#savedList').addEventListener('click', async e => {
     else { list.splice(+b.dataset.i, 1); storeSaved(list); }
     renderSaved(); return;
   }
+  setCountry(s.country || 'GB');
   q.value = s.q; form.requestSubmit();
 });
 
 function syncSaveBtn() {
-  const saved = current && findSaved(current.text);
+  const saved = current && findSaved(current.text, current.country);
   $('#saveBtn').hidden = !current;
   $('#saveBtn').setAttribute('aria-pressed', saved ? 'true' : 'false');
   $('#saveBtn span').textContent = saved ? 'Saved' : 'Save search';
 }
 $('#saveBtn').addEventListener('click', async () => {
   if (!current) return;
-  const existing = findSaved(current.text);
+  const cc = current.country;
+  const existing = findSaved(current.text, cc);
   if (account.signedIn) {
     try {
       if (existing) { await accountApi(`/saved/${existing.id}`, { method: 'DELETE' }); serverSaved = serverSaved.filter(s => s.id !== existing.id); }
       else {
-        await accountApi('/saved', { body: { q: current.text, seen: current.done ? cards.map(c => c.url).slice(0, 500) : [] } });
+        await accountApi('/saved', { body: { q: current.text, country: cc, seen: current.done ? cards.map(c => c.url).slice(0, 500) : [] } });
         serverSaved = (await accountApi('/saved')).saved;
       }
     } catch (err) { alert(err.message); }
   } else {
     let list = loadLocal();
-    if (existing) list = list.filter(s => norm(s.q) !== norm(current.text));
-    else list.unshift({ q: current.text, savedAt: Date.now(), lastRun: current.done ? Date.now() : null, lastCount: current.done ? cards.length : null, seen: cards.map(c => c.url).slice(0, 300) });
+    if (existing) list = list.filter(s => s !== existing && !(norm(s.q) === norm(current.text) && (s.country || 'GB') === cc));
+    else list.unshift({ q: current.text, country: cc, savedAt: Date.now(), lastRun: current.done ? Date.now() : null, lastCount: current.done ? cards.length : null, seen: cards.map(c => c.url).slice(0, 300) });
     storeSaved(list);
   }
   syncSaveBtn(); renderSaved();
@@ -108,20 +142,48 @@ $('#saveBtn').addEventListener('click', async () => {
 function updateSavedAfterRun() {
   if (account.signedIn) { accountApi('/saved').then(d => { serverSaved = d.saved; }).catch(() => {}); return; }
   const list = loadLocal();
-  const s = list.find(x => norm(x.q) === norm(current.text));
+  const s = list.find(x => norm(x.q) === norm(current.text) && (x.country || 'GB') === current.country);
   if (!s) return;
   s.lastRun = Date.now(); s.lastCount = cards.length;
   s.seen = [...new Set([...cards.map(c => c.url), ...(s.seen || [])])].slice(0, 300);
   storeSaved(list);
 }
 
-/* ---------- shop list ---------- */
+/* ---------- shop list + country picker ---------- */
+const shopsIn = cc => allShops.filter(s => (s.countries || ['GB']).includes(cc));
+
+function applyCountry() {
+  shopList = shopsIn(country);
+  const sel = $('#countrySel');
+  if (sel) sel.value = country;
+  const names = [...new Set(shopList.map(s => s.name))];
+  $('#shopNames').textContent = shopList.length
+    ? `Live prices and stock from ${names.length} shops in ${IN[country]}, including ${names.slice(0, 4).join(', ')}. No sponsored results.`
+    : '';
+}
+
+function setCountry(cc) {
+  if (!CURRENCY[cc] || cc === country) return;
+  country = cc;
+  try { localStorage.setItem(COUNTRY_KEY, cc); } catch { /* private mode */ }
+  applyCountry();
+  renderSaved();
+}
+
 fetch('/api/shops').then(r => r.json()).then(d => {
-  shopList = d.shops;
-  $('#shopCount').textContent = `${d.shops.length} UK shops`;
-  const names = d.shops.slice(0, 4).map(s => s.name).join(', ');
-  $('#shopNames').textContent = `Live prices and stock from ${d.shops.length} UK shops, including ${names}. No sponsored results.`;
+  allShops = d.shops;
+  countries = d.countries || [];
+  $('#countrySel').innerHTML = countries.filter(c => c.shops > 0)
+    .map(c => `<option value="${esc(c.code)}" title="${esc(c.name)}">${esc(c.short || c.name)}</option>`).join('');
+  applyCountry();
+  renderSaved();
 }).catch(() => {});
+
+$('#countrySel').addEventListener('change', e => {
+  setCountry(e.target.value);
+  // already looking at results: run the same search in the new country
+  if (current?.text) search(current.text);
+});
 
 $('#examples').addEventListener('click', e => {
   if (e.target.tagName !== 'BUTTON') return;
@@ -167,6 +229,7 @@ function showUnderstood(p) {
   if (p.minPrice != null && p.maxPrice != null) chips.push(`${money(p.minPrice)}–${money(p.maxPrice)}`);
   else if (p.maxPrice != null) chips.push(`Up to ${money(p.maxPrice)}`);
   else if (p.minPrice != null) chips.push(`From ${money(p.minPrice)}`);
+  chips.push(`Shops in ${IN[p.country] || countryName(p.country)}`);
   const missing = [];
   if (!p.size) missing.push('any size');
   if (p.maxPrice == null) missing.push('any price');
@@ -193,14 +256,21 @@ function updateShopsSummary() {
   $('#progress').classList.toggle('done', !left && all.length > 0);
 }
 
+// the "checking shops" list for one country
+function showShops(list) {
+  $('#shops').innerHTML = list.map(s =>
+    `<span class="shop loading" data-id="${esc(s.id)}"><span class="dot"></span><b>${esc(s.name)}</b><span class="t">checking…</span></span>`).join('');
+  updateShopsSummary();
+}
+
 async function search(text) {
   if (!text) { q.focus(); return; }
   controller?.abort();
   controller = new AbortController();
   document.body.classList.add('searched');
-  history.replaceState(null, '', '?q=' + encodeURIComponent(text));
+  history.replaceState(null, '', `?q=${encodeURIComponent(text)}&country=${country}`);
   cards = [];
-  current = { text, parsed: null, done: false };
+  current = { text, country, parsed: null, done: false };
   hiddenShops.clear();
   genderFilter = '';
   $('#shopsWrap').open = false;
@@ -216,13 +286,12 @@ async function search(text) {
   $('#results').hidden = false;
   $('#resultsTitle').textContent = 'Searching shops…';
   $('#understood').innerHTML = '';
-  $('#shops').innerHTML = shopList.map(s =>
-    `<span class="shop loading" data-id="${esc(s.id)}"><span class="dot"></span><b>${esc(s.name)}</b><span class="t">checking…</span></span>`).join('');
+  showShops(shopList);
   syncSaveBtn();
   go.disabled = true;
 
   try {
-    const res = await fetch('/api/search?q=' + encodeURIComponent(text), { signal: controller.signal });
+    const res = await fetch(`/api/search?q=${encodeURIComponent(text)}&country=${country}`, { signal: controller.signal });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       $('#shops').innerHTML = ''; $('#resultsTitle').textContent = '';
@@ -252,6 +321,11 @@ async function search(text) {
 function handle(ev) {
   if (ev.type === 'parsed') {
     current.parsed = ev.parsed;
+    // the request named another country ("jeans from US shops"): that country's shops are being checked
+    if (ev.parsed.country && ev.parsed.country !== current.country) {
+      current.country = ev.parsed.country;
+      showShops(shopsIn(ev.parsed.country));
+    }
     wantedSize = !!ev.parsed.size;
     $('#sizeOnlyWrap').hidden = !wantedSize;
     showUnderstood(ev.parsed);
@@ -371,7 +445,7 @@ function render(final) {
       <div class="body">
         <div class="meta"><span class="shopname">${esc(c.shop)}</span><span>${esc(side(c.gender))}</span></div>
         <h3 class="title"><a href="${esc(shopLink(c))}" target="_blank" rel="noopener">${esc(c.title)}</a></h3>
-        <div class="price">${money(c.price)}${off ? `<span class="was">${money(c.wasPrice)}</span>` : ''}</div>
+        <div class="price">${money(c.price, c.currency)}${off ? `<span class="was">${money(c.wasPrice, c.currency)}</span>` : ''}</div>
         ${sizeBadge(c)}
         ${c.size.labels?.length && c.size.status === 'in_stock' ? `<div class="sizes">${esc(c.size.labels.slice(0, 4).join(' · '))}</div>` : ''}
       </div>
@@ -387,7 +461,10 @@ grid.addEventListener('error', e => {
 
 renderSaved();
 loadAccount();
-const start = new URLSearchParams(location.search).get('q');
+const params = new URLSearchParams(location.search);
+const start = params.get('q');
+// a shared results link carries its country; it's used for this search without changing the saved choice
+if (CURRENCY[params.get('country')]) country = params.get('country');
 if (start) {
   q.value = start;
   // wait for the shop list so the progress chips appear

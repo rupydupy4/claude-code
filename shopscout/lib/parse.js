@@ -1,3 +1,5 @@
+import { COUNTRIES, LOCAL_TERMS, DEFAULT_COUNTRY, countryInText, validCountry } from './countries.js';
+
 // Turns a plain-English request into search filters.
 // "black linen trousers, 38 waist, English shop, no more than £50"
 //   -> { colour: 'black', item: 'trousers', styles: ['linen'], size: {kind:'waist', value:38}, maxPrice: 50 }
@@ -53,7 +55,7 @@ export const ITEMS = {
   top: ['top', 'blouse', 'cami', 'bodysuit'],
   jumper: ['jumper', 'sweater', 'knit', 'cardigan'],
   cardigan: ['cardigan'],
-  hoodie: ['hoodie', 'hooded'],
+  hoodie: ['hoodie', 'hooded', 'hoody', 'hood'], // NZ/AU shops often say "hood" ("Stocker Hood")
   sweatshirt: ['sweatshirt'],
   jacket: ['jacket', 'bomber', 'overshirt'],
   coat: ['coat', 'parka', 'mac', 'trench', 'puffer'],
@@ -136,25 +138,33 @@ export const SOFT_STYLES = new Set(['formal', 'tailored', 'stretch', 'slim', 'st
 const STOP = new Set(('i im id would like want wanted need looking look for find get buy buying some a an the pair pairs of one two please ' +
   'from in at on with and or to my me shop shops store online uk english british england cheap new nice good decent ' +
   'size sized waist leg length under below less than no more max maximum spend budget up around about pounds quid gbp ' +
-  'mens men womens women ladies lady male female gents his her him them it that this which is are be can could should').split(' '));
+  'mens men womens women ladies lady male female gents his her him them it that this which is are be can could should ' +
+  'us usa america american canada canadian australia australian aussie zealand kiwi ireland irish britain scotland wales ' +
+  'dollars dollar bucks euros euro usd cad aud nzd eur').split(' '));
+
+// Money in any of the shop countries' currencies: £40, $40, US$40, A$40, NZ$40, C$40, €40 (text is lower-cased).
+const CUR = '(?:£|€|(?:us|ca|c|au|a|nz)?\\$)';
+const CUR_WORD = '(?:pounds|quid|gbp|dollars?|bucks|usd|cad|aud|nzd|euros?|eur)';
 
 export function parseRequest(text) {
   const raw = String(text || '').trim().slice(0, 300);
   const t = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' ';
-  const out = { raw, colour: null, item: null, keyword: null, keywordSearch: null, modifiers: [], styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
+  // country: only when the request names one ("jeans from US shops"); otherwise the shopper's chosen country is used
+  const out = { raw, country: countryInText(raw), colour: null, item: null, keyword: null, keywordSearch: null, modifiers: [], styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
 
-  // price
-  const P = '(\\d+(?:\\.\\d{1,2})?)';
-  let m = t.match(new RegExp(`between\\s*£?\\s*${P}\\s*(?:and|-|to)\\s*£?\\s*${P}`)) || t.match(new RegExp(`£\\s*${P}\\s*(?:-|to)\\s*£?\\s*${P}`));
-  if (m) { out.minPrice = +m[1]; out.maxPrice = +m[2]; }
+  // price (in the search country's currency; the symbol typed isn't converted)
+  const P = '(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)';
+  const num = s => +s.replace(/,/g, '');
+  let m = t.match(new RegExp(`between\\s*${CUR}?\\s*${P}\\s*(?:and|-|to)\\s*${CUR}?\\s*${P}`)) || t.match(new RegExp(`${CUR}\\s*${P}\\s*(?:-|to)\\s*${CUR}?\\s*${P}`));
+  if (m) { out.minPrice = num(m[1]); out.maxPrice = num(m[2]); }
   else {
-    m = t.match(new RegExp(`(?:under|below|less than|no more than|not more than|max(?:imum)?(?: of)?|up to|within|budget(?: of| is)?|spend(?: no more than| up to| at most| max)?|at most|<)\\s*£\\s*${P}`))
-      || t.match(new RegExp(`(?:under|below|less than|no more than|max(?:imum)?|up to|budget(?: of)?|at most)\\s*${P}\\s*(?:pounds|quid|gbp|£)?`))
-      || t.match(new RegExp(`£\\s*${P}`))
-      || t.match(new RegExp(`${P}\\s*(?:pounds|quid|gbp)\\b`));
-    if (m) out.maxPrice = +m[1];
-    m = t.match(new RegExp(`(?:over|above|more than|at least|from)\\s*£\\s*${P}`));
-    if (m && +m[1] !== out.maxPrice) out.minPrice = +m[1];
+    m = t.match(new RegExp(`(?:under|below|less than|no more than|not more than|max(?:imum)?(?: of)?|up to|within|budget(?: of| is)?|spend(?: no more than| up to| at most| max)?|at most|<)\\s*${CUR}\\s*${P}`))
+      || t.match(new RegExp(`(?:under|below|less than|no more than|max(?:imum)?|up to|budget(?: of)?|at most)\\s*${P}\\s*(?:${CUR_WORD}|${CUR})?`))
+      || t.match(new RegExp(`${CUR}\\s*${P}`))
+      || t.match(new RegExp(`${P}\\s*${CUR_WORD}\\b`));
+    if (m) out.maxPrice = num(m[1]);
+    m = t.match(new RegExp(`(?:over|above|more than|at least|from)\\s*${CUR}\\s*${P}`));
+    if (m && num(m[1]) !== out.maxPrice) out.minPrice = num(m[1]);
   }
 
   // gender
@@ -227,8 +237,14 @@ export function parseRequest(text) {
   // Waist sizes in inches are menswear sizing in UK shops.
   if (!out.gender && out.size?.kind === 'waist') { out.gender = 'men'; out.genderGuessed = true; }
 
-  if (/\b(english|british|uk|england)\b/.test(t)) out.extras.push('UK shops');
+  if (out.country) out.extras.push(`${COUNTRIES[out.country].short} shops`);
   return out;
+}
+
+// The phrases shops in the search's country use for the item ("pants" in the US, "salopettes" in the UK).
+export function itemTerms(req) {
+  if (!req.item) return [req.keywordSearch || req.keyword || ''];
+  return LOCAL_TERMS[req.country]?.[req.item] || SEARCH_AS[req.item] || [req.item];
 }
 
 // The words to type into a shop's own search box.
@@ -239,7 +255,7 @@ export function searchText(req, { gender = true, term } = {}) {
     req.colour,
     ...(req.styles || []).filter(s => !SOFT_STYLES.has(s)),
     ...(req.modifiers || []),
-    term || (req.item && SEARCH_AS[req.item]?.[0]) || req.item || req.keywordSearch || req.keyword || '',
+    term || itemTerms(req)[0],
   ].filter(Boolean).join(' ');
 }
 
@@ -247,7 +263,7 @@ export function searchText(req, { gender = true, term } = {}) {
 // for both, so one side doesn't crowd the other out of the first page of results.
 // shop.sells ('men'|'women') = the shop only sells one side, so no need to split.
 export function searchQueries(req, { shop = {}, splitGender = true, gender = true } = {}) {
-  const terms = (req.item && SEARCH_AS[req.item]) || [req.item || req.keywordSearch || req.keyword || ''];
+  const terms = itemTerms(req);
   const sides = !gender ? [null]
     : req.gender ? [req.gender]
     : shop.sells || !splitGender ? [null]
@@ -257,6 +273,13 @@ export function searchQueries(req, { shop = {}, splitGender = true, gender = tru
     out.push({ q: searchText(req, { gender: side || false, term }), gender: side });
   }
   return out;
+}
+
+// Which country a search is for: the one named in the request ("from US shops"), else the shopper's
+// chosen country (country picker / saved search), else the UK.
+export function withCountry(parsed, chosen) {
+  parsed.country = parsed.country || validCountry(chosen) || DEFAULT_COUNTRY;
+  return parsed;
 }
 
 export function hasSomethingToFind(req) {

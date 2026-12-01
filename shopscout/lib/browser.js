@@ -2,41 +2,50 @@
 // that only build their product lists inside the browser. It visits pages like a normal shopper:
 // no tricks to hide that it is automated, and shops that refuse are left alone.
 import { chromium } from 'playwright';
+import { COUNTRIES, DEFAULT_COUNTRY, validCountry } from './countries.js';
 
 let browserPromise = null;
-let context = null;
+// One browser session per country, each with its own cookies, language and time zone, so a shop's
+// "United States / $" choice never leaks into a UK search at the same shop.
+const contexts = new Map();
 
-async function getContext() {
+async function getContext(country) {
+  const cc = validCountry(country) || DEFAULT_COUNTRY;
   if (!browserPromise) {
     // Windows: the Edge that comes with it. Linux servers / Docker: SHOPSCOUT_BROWSER=chromium (Playwright's own).
     const choice = process.env.SHOPSCOUT_BROWSER || (process.platform === 'win32' ? 'msedge' : 'chromium');
     browserPromise = chromium.launch(choice === 'chromium' ? {} : { channel: choice })
-      .then(async b => {
-        context = await b.newContext({ locale: 'en-GB', timezoneId: 'Europe/London', viewport: { width: 1366, height: 900 } });
-        // Skip what we don't need (pictures, fonts, adverts, tracking, chat widgets):
-        // only the shop's own files and its shop platform's files are loaded.
-        await context.route('**/*', route => {
-          const req = route.request();
-          const t = req.resourceType();
-          if (['image', 'media', 'font'].includes(t)) return route.abort();
-          if (t === 'document') return route.continue();
-          let host = '', pageHost = '';
-          try { host = new URL(req.url()).hostname; pageHost = new URL(req.frame().url()).hostname; } catch { /* ignore */ }
-          const site = h => h.split('.').slice(-2).join('.').replace(/^co\.uk$/, h.split('.').slice(-3).join('.'));
-          const own = !pageHost || site(host) === site(pageHost) || /(^|\.)shopify(cdn)?\.com$|(^|\.)shopifycdn\.net$/.test(host);
-          return own ? route.continue() : route.abort();
-        });
-        return b;
-      })
       .catch(e => { browserPromise = null; throw e; });
   }
-  await browserPromise;
-  return context;
+  const browser = await browserPromise;
+  if (!contexts.has(cc)) {
+    contexts.set(cc, (async () => {
+      const c = COUNTRIES[cc];
+      const context = await browser.newContext({ locale: c.locale, timezoneId: c.timezone, viewport: { width: 1366, height: 900 } });
+      // Skip what we don't need (pictures, fonts, adverts, tracking, chat widgets):
+      // only the shop's own files and its shop platform's files are loaded.
+      await context.route('**/*', route => {
+        const req = route.request();
+        const t = req.resourceType();
+        if (['image', 'media', 'font'].includes(t)) return route.abort();
+        if (t === 'document') return route.continue();
+        let host = '', pageHost = '';
+        try { host = new URL(req.url()).hostname; pageHost = new URL(req.frame().url()).hostname; } catch { /* ignore */ }
+        // the "site" part of a host name, allowing for two-part endings (.co.uk, .com.au, .co.nz)
+        const site = h => { const p = h.split('.'); return p.slice(/^(co|com|org|net)$/.test(p[p.length - 2]) ? -3 : -2).join('.'); };
+        const own = !pageHost || site(host) === site(pageHost) || /(^|\.)shopify(cdn)?\.com$|(^|\.)shopifycdn\.net$/.test(host);
+        return own ? route.continue() : route.abort();
+      });
+      return context;
+    })().catch(e => { contexts.delete(cc); throw e; }));
+  }
+  return contexts.get(cc);
 }
 
 // Open a page and run `fn` inside it. waitFor: CSS selector to wait for (optional).
-export async function withPage(url, fn, { waitFor, settleMs = 2500, timeout = 30000, cookies } = {}) {
-  const ctx = await getContext();
+// country: which country's browser session to use (cookies, language, time zone).
+export async function withPage(url, fn, { waitFor, settleMs = 2500, timeout = 30000, cookies, country } = {}) {
+  const ctx = await getContext(country);
   // e.g. the shop's own "UK / £" country choice, as a shopper would pick it
   if (cookies?.length) {
     const host = new URL(url).hostname;
@@ -103,4 +112,5 @@ export async function readTiles(page, linkPattern) {
 
 export async function closeBrowser() {
   if (browserPromise) { const b = await browserPromise.catch(() => null); await b?.close(); browserPromise = null; }
+  contexts.clear();
 }
