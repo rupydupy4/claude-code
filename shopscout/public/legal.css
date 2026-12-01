@@ -7,4 +7,4 @@
 .legal a { color: var(--accent); }
 .updated { color: var(--muted); font-size: 14px; margin: 0 0 18px; }
 /* details the owner still has to fill in */
-.fill { background: var(--warn-soft); color: var(--warn); padding: 0 4px; border-radius: 4px; font-weight: 600; }
+.fill { background: var(--warn-soft); color: var(--warn); padding: 0 4px; border-radius: var(--radius); font-weight: 600; }

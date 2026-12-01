@@ -58,3 +58,25 @@ test('what gets typed into shop search boxes', () => {
   assert.equal(searchText(parseRequest('beige linen trousers')), 'beige linen trousers');
   assert.equal(searchText(parseRequest('smart navy trousers')), 'navy trousers'); // soft style not typed
 });
+
+test('skiwear: salopettes, ski trousers, ski pants all mean the same thing', async () => {
+  const { searchQueries } = await import('../lib/parse.js');
+  for (const q of ['salopettes', 'ski trousers', 'ski pants', 'snow trousers', 'ski salopettes']) {
+    assert.equal(parseRequest(q).item, 'ski trousers', q);
+  }
+  // shops are searched with the words they use, for men and women when not said
+  const qs = searchQueries(parseRequest('salopettes')).map(x => x.q);
+  assert.deepEqual(qs, ['mens ski pants', 'womens ski pants', 'mens salopettes', 'womens salopettes']);
+  assert.deepEqual(searchQueries(parseRequest("men's salopettes")).map(x => x.q), ['mens ski pants', 'mens salopettes']);
+  // a shop that only sells one side isn't searched twice
+  assert.equal(searchQueries(parseRequest('salopettes'), { shop: { sells: 'women' } }).length, 2);
+});
+
+test('describing words we do not know are kept for the shop search', () => {
+  const r = parseRequest('golf trousers 34 waist');
+  assert.equal(r.item, 'trousers');
+  assert.deepEqual(r.modifiers, ['golf']);
+  assert.equal(searchText(r), 'mens golf trousers');
+  assert.equal(parseRequest('kilts').keywordSearch, 'kilts'); // typed as written
+  assert.equal(parseRequest('kilts').keyword, 'kilt'); // matched on the singular
+});

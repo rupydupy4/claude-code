@@ -5,7 +5,7 @@
 //    for the exact name, price, photo and stock in every size.
 import { withPage } from '../lib/browser.js';
 import { linkScore, judge } from '../lib/match.js';
-import { searchText } from '../lib/parse.js';
+import { searchQueries } from '../lib/parse.js';
 
 const UK = [{ name: 'localization', value: 'GB' }, { name: 'cart_currency', value: 'GBP' }];
 
@@ -16,19 +16,25 @@ export function shopifyShop(cfg) {
     browser: true,
     async search(req, { maxPages = cfg.maxPages || 8 } = {}) {
       // these shops' search boxes work best with just colour + item (men's/women's is filtered afterwards)
-      const q = searchText(req, { gender: false });
-      const url = cfg.searchUrl(q);
+      const qs = searchQueries(req, { gender: false }).map(x => x.q);
+      const url = cfg.searchUrl(qs[0]);
       const data = await withPage(url, async page => {
-        // the shop's own instant search (what its search box uses) gives the most relevant products
-        const suggested = await page.evaluate(async (q) => {
-          try {
-            const root = window.Shopify?.routes?.root || '/';
-            const r = await fetch(`${root}search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=10`, { headers: { accept: 'application/json' } });
-            if (!r.ok) return [];
-            const j = await r.json();
-            return (j.resources?.results?.products || []).map(p => new URL(p.url, location.origin)).map(u => u.origin + u.pathname);
-          } catch { return []; }
-        }, q);
+        // the shop's own instant search (what its search box uses) gives the most relevant products;
+        // one call per phrase ("ski pants", "salopettes"), taking turns between them
+        const suggested = await page.evaluate(async (qs) => {
+          const lists = await Promise.all(qs.map(async q => {
+            try {
+              const root = window.Shopify?.routes?.root || '/';
+              const r = await fetch(`${root}search/suggest.json?q=${encodeURIComponent(q)}&resources[type]=product&resources[limit]=10`, { headers: { accept: 'application/json' } });
+              if (!r.ok) return [];
+              const j = await r.json();
+              return (j.resources?.results?.products || []).map(p => new URL(p.url, location.origin)).map(u => u.origin + u.pathname);
+            } catch { return []; }
+          }));
+          const out = [];
+          for (let i = 0; i < 10; i++) for (const l of lists) if (l[i] && !out.includes(l[i])) out.push(l[i]);
+          return out;
+        }, qs);
         const onPage = await page.evaluate(() => [...new Set([...document.querySelectorAll('a[href*="/products/"]')]
           .map(a => { try { const u = new URL(a.href); return u.hostname === location.hostname ? u.origin + u.pathname : null; } catch { return null; } })
           .filter(Boolean))]);

@@ -21,6 +21,38 @@ const OPPOSITE = {
   women: /\b(men|mens|men's|boys?)\b|\/mens?\//i,
 };
 
+const MENS = /\b(men|mens|men's|male|gents|gent's)\b|\/mens?\//i;
+const WOMENS = /\b(women|womens|women's|ladies|ladies'|female|maternity)\b|\/womens?\//i;
+
+// 'men' | 'women' | null (unisex / can't tell) from a product's name, address and category
+export function genderOf(text, shop = {}) {
+  const s = ' ' + text + ' ';
+  const m = MENS.test(s), w = WOMENS.test(s);
+  if (m && !w) return 'men';
+  if (w && !m) return 'women';
+  if (!m && !w && shop.sells) return shop.sells;
+  return null;
+}
+
+// Several searches at one shop (e.g. "mens ski pants", "womens ski pants", "mens salopettes"...):
+// rank each list, then take turns between them so no single search fills every slot.
+// buckets: [{ links: [url], gender }]
+export function pickBalanced(buckets, req, max, bonus = () => 0) {
+  const lists = buckets.map(b => {
+    const r = b.gender && !req.gender ? { ...req, gender: b.gender } : req;
+    return b.links.map((u, i) => ({ u, s: linkScore(u, r) + bonus(u, i) - i * 0.01 }))
+      .filter(x => x.s > -3).sort((a, b) => b.s - a.s);
+  });
+  const out = [], seen = new Set();
+  while (out.length < max && lists.some(l => l.length)) {
+    for (const l of lists) {
+      while (l.length && seen.has(l[0].u)) l.shift();
+      if (l.length && out.length < max) { const x = l.shift(); seen.add(x.u); out.push(x.u); }
+    }
+  }
+  return out;
+}
+
 export function itemWords(item) {
   return item ? (ITEMS[item] || [item.replace(/s$/, '')]) : [];
 }
@@ -38,6 +70,7 @@ export function linkScore(url, req) {
   if (req.colour && colourRegex(req.colour).test(s)) score += 2;
   if (wantedWords(req).some(w => has(s, w))) score += 3;
   for (const st of req.styles || []) if (styleWords(st).some(w => has(s, w))) score += 1.5;
+  for (const w of req.modifiers || []) if (has(s, w.replace(/s$/, ''))) score += 1;
   if (req.gender && OPPOSITE[req.gender].test(' ' + s + ' ')) score -= 6;
   if (KIDS.test(s) && !KIDS.test(req.raw || '')) score -= 4;
   return score;
@@ -64,6 +97,7 @@ export function judge(p, req, shop) {
     if (SOFT_STYLES.has(st)) { if (ok) styleBonus += 0.2; }
     else if (!ok) return { reject: 'style' };
   }
+  for (const w of req.modifiers || []) if (has(text, w.replace(/s$/, ''))) styleBonus += 0.2;
   if (req.gender && OPPOSITE[req.gender].test(' ' + p.title + ' ' + p.url + ' ')) return { reject: 'gender' };
   if (KIDS.test(p.title) && !KIDS.test(req.raw || '')) return { reject: 'kids' };
 
@@ -117,6 +151,8 @@ export function judge(p, req, shop) {
       shop: shop.name,
       shopId: shop.id,
       title: p.title,
+      // a product only found by the "mens ..." (or "womens ...") search is taken to be that side
+      gender: req.gender || genderOf(text, shop) || p.genderHint || null,
       url,
       image,
       price,

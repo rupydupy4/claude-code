@@ -7,6 +7,7 @@ let controller = null;
 let current = null;          // { text, parsed, done }
 let wantedSize = false;      // did the request include a size?
 const hiddenShops = new Set();
+let genderFilter = '';        // '' | 'men' | 'women'
 let seenBefore = null;       // Set of product links seen the last time this saved search ran
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -117,7 +118,9 @@ function updateSavedAfterRun() {
 /* ---------- shop list ---------- */
 fetch('/api/shops').then(r => r.json()).then(d => {
   shopList = d.shops;
-  $('#shopCount').textContent = `Searching ${d.shops.length} UK shops`;
+  $('#shopCount').textContent = `${d.shops.length} UK shops`;
+  const names = d.shops.slice(0, 4).map(s => s.name).join(', ');
+  $('#shopNames').textContent = `Live prices and stock from ${d.shops.length} UK shops, including ${names}. No sponsored results.`;
 }).catch(() => {});
 
 $('#examples').addEventListener('click', e => {
@@ -125,11 +128,19 @@ $('#examples').addEventListener('click', e => {
   q.value = e.target.textContent;
   form.requestSubmit();
 });
+// the box grows with what's typed
+const grow = () => { q.style.height = 'auto'; q.style.height = q.scrollHeight + 'px'; };
+q.addEventListener('input', grow);
 q.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); }
 });
 $('#sort').addEventListener('change', () => render(current?.done));
 $('#sizeOnly').addEventListener('change', () => render(current?.done));
+$('#genderSeg').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  genderFilter = b.dataset.g;
+  render(current?.done);
+});
 $('#shopFilter').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.shop === '*') hiddenShops.clear();
@@ -156,7 +167,6 @@ function showUnderstood(p) {
   if (p.minPrice != null && p.maxPrice != null) chips.push(`${money(p.minPrice)}–${money(p.maxPrice)}`);
   else if (p.maxPrice != null) chips.push(`Up to ${money(p.maxPrice)}`);
   else if (p.minPrice != null) chips.push(`From ${money(p.minPrice)}`);
-  chips.push('UK shops');
   const missing = [];
   if (!p.size) missing.push('any size');
   if (p.maxPrice == null) missing.push('any price');
@@ -169,6 +179,18 @@ function setShop(id, cls, text) {
   if (!el) return;
   el.className = 'shop ' + cls;
   el.querySelector('span.t').textContent = text;
+  updateShopsSummary();
+}
+
+function updateShopsSummary() {
+  const all = document.querySelectorAll('#shops .shop');
+  const left = document.querySelectorAll('#shops .shop.loading').length;
+  const hits = document.querySelectorAll('#shops .shop.hit').length;
+  $('#shopsSummary').textContent = left
+    ? `Checking ${all.length} shops… ${all.length - left} done`
+    : `Checked ${all.length} shops, ${hits} had matches`;
+  $('#progress i').style.width = all.length ? `${((all.length - left) / all.length) * 100}%` : '0';
+  $('#progress').classList.toggle('done', !left && all.length > 0);
 }
 
 async function search(text) {
@@ -180,6 +202,10 @@ async function search(text) {
   cards = [];
   current = { text, parsed: null, done: false };
   hiddenShops.clear();
+  genderFilter = '';
+  $('#shopsWrap').open = false;
+  $('#progress').classList.remove('done');
+  $('#progress i').style.width = '0';
   $('#sizeOnly').checked = false;
   const saved = account.signedIn ? null : findSaved(text); // signed in: the server tags new products
   seenBefore = saved && saved.seen?.length ? new Set(saved.seen) : null;
@@ -232,7 +258,7 @@ function handle(ev) {
   }
   if (ev.type === 'shop') {
     if (ev.skipped) setShop(ev.shop, 'skip', ev.skipped);
-    else if (ev.ok) setShop(ev.shop, 'done', ev.cards.length ? `${ev.cards.length} found` : 'nothing suitable');
+    else if (ev.ok) setShop(ev.shop, ev.cards.length ? 'done hit' : 'done', ev.cards.length ? `${ev.cards.length} found` : 'none');
     else setShop(ev.shop, 'fail', /too slow/.test(ev.error || '') ? 'too slow' : "couldn't reach");
     for (const c of ev.cards) c.isNew = seenBefore ? !seenBefore.has(c.url) : !!c.isNew;
     cards.push(...ev.cards);
@@ -241,6 +267,7 @@ function handle(ev) {
   if (ev.type === 'done') {
     if (ev.note) { $('#shops').innerHTML = ''; empty.hidden = false; empty.textContent = ev.note; $('#resultsTitle').textContent = ''; $('#saveBtn').hidden = true; current = null; return; }
     current.done = true;
+    updateShopsSummary();
     updateSavedAfterRun();
     render(true);
   }
@@ -248,13 +275,27 @@ function handle(ev) {
 
 function sizeBadge(c) {
   const s = c.size;
+  if (!wantedSize) return '';
   if (s.status === 'in_stock') {
     const approx = s.match === 'approx';
-    return `<span class="badge ${approx ? 'warn' : 'ok'}">${approx ? INFO : TICK}${approx ? `Nearest size ${esc(s.labels[0])} in stock` : 'Your size is in stock'}</span>`;
+    return `<span class="badge ${approx ? 'warn' : 'ok'}">${approx ? `Nearest: ${esc(s.labels[0])} in stock` : 'Your size in stock'}</span>`;
   }
-  if (s.status === 'listed') return `<span class="badge warn">${INFO}Your size listed – check stock</span>`;
-  if (s.status === 'unknown') return `<span class="badge warn">${INFO}Check size on shop's site</span>`;
+  if (s.status === 'listed') return '<span class="badge warn">Your size listed, stock not shown</span>';
+  if (s.status === 'unknown') return '<span class="badge warn">Check your size at the shop</span>';
   return '';
+}
+
+function renderGenderSeg() {
+  const seg = $('#genderSeg');
+  const n = { men: 0, women: 0 };
+  for (const c of cards) if (c.gender in n) n[c.gender]++;
+  // only worth showing when the request didn't say, and both sides turned up
+  seg.hidden = !!current?.parsed?.gender || !(n.men && n.women);
+  for (const b of seg.querySelectorAll('button')) {
+    b.setAttribute('aria-pressed', String(b.dataset.g === genderFilter));
+    const label = { '': 'All', men: 'Men', women: 'Women' }[b.dataset.g];
+    b.innerHTML = esc(label) + (b.dataset.g ? `<span class="n">${n[b.dataset.g]}</span>` : '');
+  }
 }
 
 function shopLink(c) {
@@ -273,7 +314,9 @@ function renderShopFilter() {
 function render(final) {
   const mode = $('#sort').value;
   const sizeOnly = wantedSize && $('#sizeOnly').checked;
-  let list = cards.filter(c => !hiddenShops.has(c.shop) && (!sizeOnly || (c.size.status === 'in_stock' && c.size.match === 'exact')));
+  // unisex / unlabelled products show under both Men and Women
+  let list = cards.filter(c => !hiddenShops.has(c.shop) && (!sizeOnly || (c.size.status === 'in_stock' && c.size.match === 'exact'))
+    && (!genderFilter || !c.gender || c.gender === genderFilter));
   if (mode === 'low') list.sort((a, b) => a.price - b.price);
   else if (mode === 'high') list.sort((a, b) => b.price - a.price);
   else {
@@ -284,18 +327,24 @@ function render(final) {
       const t = `${c.isNew ? 0 : 1}|${Math.floor(c.rank)}`;
       if (!tiers.has(t)) tiers.set(t, new Map());
       const byShop = tiers.get(t);
-      if (!byShop.has(c.shop)) byShop.set(c.shop, []);
-      byShop.get(c.shop).push(c);
+      // also take turns between men's and women's, so neither side fills the top rows
+      const k = `${c.shop}|${c.gender || ''}`;
+      if (!byShop.has(k)) byShop.set(k, []);
+      byShop.get(k).push(c);
     }
     list = [];
     for (const byShop of tiers.values()) {
-      const queues = [...byShop.values()];
+      const men = [...byShop].filter(([k]) => k.endsWith('|men')).map(([, v]) => v);
+      const rest = [...byShop].filter(([k]) => !k.endsWith('|men')).map(([, v]) => v);
+      const queues = [];
+      while (men.length || rest.length) { if (men.length) queues.push(men.shift()); if (rest.length) queues.push(rest.shift()); }
       while (queues.some(x => x.length)) for (const x of queues) if (x.length) list.push(x.shift());
     }
   }
 
   $('#refine').hidden = !cards.length;
   renderShopFilter();
+  renderGenderSeg();
   const shops = new Set(list.map(c => c.shop)).size;
   const newCount = list.filter(c => c.isNew).length;
   $('#resultsTitle').textContent = list.length
@@ -308,21 +357,26 @@ function render(final) {
       : 'None of the shops had something matching all of that right now. Try a higher budget, a different colour, or leave the size out.';
   }
 
-  grid.innerHTML = list.map(c => `
+  // only label men's/women's when the request didn't already say
+  const side = g => (current?.parsed?.gender ? '' : g === 'men' ? 'Men' : g === 'women' ? 'Women' : '');
+  grid.innerHTML = list.map(c => {
+    const off = c.wasPrice && c.wasPrice > c.price ? Math.round((1 - c.price / c.wasPrice) * 100) : 0;
+    return `
     <article class="card">
-      <a class="pic" href="${esc(shopLink(c))}" target="_blank" rel="noopener">
-        ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.title)}" loading="lazy" referrerpolicy="no-referrer">` : '<span class="noimg">No photo</span>'}
-        <span class="shopname">${esc(c.shop)}</span>
-        ${c.isNew ? '<span class="newtag">NEW</span>' : ''}
-      </a>
-      <div class="body">
-        <h3 class="title">${esc(c.title)}</h3>
-        <div class="price">${money(c.price)}${c.wasPrice && c.wasPrice > c.price ? `<span class="was">${money(c.wasPrice)}</span>` : ''}</div>
-        ${sizeBadge(c)}
-        ${c.size.labels?.length && c.size.status === 'in_stock' ? `<div class="sizes">In stock: ${esc(c.size.labels.slice(0, 4).join(' · '))}</div>` : ''}
-        <a class="go" href="${esc(shopLink(c))}" target="_blank" rel="noopener">View at ${esc(c.shop)} ↗</a>
+      <div class="pic">
+        ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="noimg">No photo</span>'}
+        ${c.isNew ? '<span class="newtag">New</span>' : ''}
+        ${off >= 5 ? `<span class="sale">−${off}%</span>` : ''}
       </div>
-    </article>`).join('');
+      <div class="body">
+        <div class="meta"><span class="shopname">${esc(c.shop)}</span><span>${esc(side(c.gender))}</span></div>
+        <h3 class="title"><a href="${esc(shopLink(c))}" target="_blank" rel="noopener">${esc(c.title)}</a></h3>
+        <div class="price">${money(c.price)}${off ? `<span class="was">${money(c.wasPrice)}</span>` : ''}</div>
+        ${sizeBadge(c)}
+        ${c.size.labels?.length && c.size.status === 'in_stock' ? `<div class="sizes">${esc(c.size.labels.slice(0, 4).join(' · '))}</div>` : ''}
+      </div>
+    </article>`;
+  }).join('');
 }
 
 // a product photo that won't load is replaced by a "No photo" label

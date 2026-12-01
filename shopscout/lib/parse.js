@@ -75,6 +75,18 @@ export const ITEMS = {
   gloves: ['glove'],
   belt: ['belt'],
   tie: ['tie'],
+  // skiwear: shops call the same thing salopettes, ski pants, snow pants...
+  'ski trousers': ['salopette', 'ski pant', 'ski trouser', 'ski bottom', 'ski bib', 'bib pant', 'snow pant', 'snow trouser', 'snowboard pant', 'snowboard trouser'],
+  'ski jacket': ['ski jacket', 'snow jacket', 'snowboard jacket', 'ski coat'],
+  'base layer': ['base layer', 'baselayer', 'thermal'],
+};
+
+// What to type into a shop's search box for an item, when the item's own name isn't what shops use.
+// Several phrases = several searches, merged.
+export const SEARCH_AS = {
+  'ski trousers': ['ski pants', 'salopettes'],
+  'ski jacket': ['ski jacket'],
+  'base layer': ['base layer'],
 };
 const ITEM_WORDS = {
   trouser: 'trousers', trousers: 'trousers', pants: 'trousers', slacks: 'trousers',
@@ -95,6 +107,12 @@ const ITEM_WORDS = {
   trainers: 'trainers', sneakers: 'trainers', shoes: 'shoes', loafers: 'shoes', heels: 'shoes', brogues: 'shoes',
   boots: 'boots', sandals: 'sandals', sliders: 'sandals', bag: 'bag', handbag: 'bag', backpack: 'bag',
   hat: 'hat', beanie: 'hat', cap: 'hat', scarf: 'scarf', gloves: 'gloves', belt: 'belt', tie: 'tie',
+  salopettes: 'ski trousers', salopette: 'ski trousers', 'ski salopettes': 'ski trousers', 'ski trousers': 'ski trousers',
+  'ski trouser': 'ski trousers', 'ski pants': 'ski trousers', 'ski pant': 'ski trousers', 'ski bottoms': 'ski trousers',
+  'snow trousers': 'ski trousers', 'snow pants': 'ski trousers', 'snowboard pants': 'ski trousers', 'snowboard trousers': 'ski trousers',
+  'ski bibs': 'ski trousers', 'bib pants': 'ski trousers', 'ski bib': 'ski trousers',
+  'ski jacket': 'ski jacket', 'ski jackets': 'ski jacket', 'ski coat': 'ski jacket', 'snow jacket': 'ski jacket', 'snowboard jacket': 'ski jacket',
+  'base layer': 'base layer', 'base layers': 'base layer', baselayer: 'base layer', thermals: 'base layer',
 };
 
 // Style words: when asked for, results must have them (e.g. "linen trousers" -> only linen).
@@ -123,7 +141,7 @@ const STOP = new Set(('i im id would like want wanted need looking look for find
 export function parseRequest(text) {
   const raw = String(text || '').trim().slice(0, 300);
   const t = ' ' + raw.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ') + ' ';
-  const out = { raw, colour: null, item: null, keyword: null, styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
+  const out = { raw, colour: null, item: null, keyword: null, keywordSearch: null, modifiers: [], styles: [], size: null, maxPrice: null, minPrice: null, gender: null, extras: [] };
 
   // price
   const P = '(\\d+(?:\\.\\d{1,2})?)';
@@ -149,13 +167,14 @@ export function parseRequest(text) {
   }
 
   // item (longest phrase first)
+  let rest = t;
   for (const w of Object.keys(ITEM_WORDS).sort((a, b) => b.length - a.length)) {
-    if (new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`).test(t)) { out.item = ITEM_WORDS[w]; break; }
+    const re = new RegExp(`\\b${w.replace('-', '[- ]?')}\\b`);
+    if (re.test(t)) { out.item = ITEM_WORDS[w]; rest = rest.replace(re, ' '); break; }
   }
 
   // style words
   const styleKeys = [...new Set([...Object.keys(STYLES), ...Object.keys(STYLE_ALIASES)])].sort((a, b) => b.length - a.length);
-  let rest = t;
   for (const s of styleKeys) {
     const re = new RegExp(`\\b${s.replace(/[- ]/g, '[- ]?')}s?\\b`);
     if (re.test(rest)) {
@@ -189,12 +208,21 @@ export function parseRequest(text) {
     }
   }
 
-  // Unknown item: use the last meaningful word as what to look for ("red sequin ballgown" is known; "kilt" isn't)
+  // Words left over once item, colour, style, size and price are taken out
+  const words = rest.replace(/£?\d+(\.\d+)?/g, ' ').replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w)
+    && !COLOURS.includes(w) && !/^(xx?s|xx?l|small|medium|large|inch|inches)$/.test(w));
   if (!out.item) {
-    const words = rest.replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w)
-      && !COLOURS.includes(w) && !/^(xx?s|xx?l|small|medium|large)$/.test(w));
-    if (words.length) out.keyword = words[words.length - 1].replace(/(?<=[^s])s$/, '');
+    // Unknown item: use the last meaningful word as what to look for ("kilt"). Shops are searched
+    // with the word as typed ("kilts"); products are matched on its singular.
+    if (words.length) {
+      const w = words.pop();
+      out.keywordSearch = w;
+      out.keyword = w.replace(/(?<=[^s])s$/, '');
+    }
   }
+  // Describing words we don't know ("golf trousers", "walking boots"): typed into the shop search too,
+  // and used to rank, so they aren't thrown away.
+  out.modifiers = words.filter(w => !/^(english|british|england|fit|style|type|kind|really|very|quite|something|anything|wear|wearing)$/.test(w)).slice(-2);
 
   // Waist sizes in inches are menswear sizing in UK shops.
   if (!out.gender && out.size?.kind === 'waist') { out.gender = 'men'; out.genderGuessed = true; }
@@ -204,13 +232,31 @@ export function parseRequest(text) {
 }
 
 // The words to type into a shop's own search box.
-export function searchText(req, { gender = true } = {}) {
+export function searchText(req, { gender = true, term } = {}) {
+  const g = gender === true ? req.gender : gender || null;
   return [
-    gender && req.gender === 'men' ? 'mens' : gender && req.gender === 'women' ? 'womens' : '',
+    g === 'men' ? 'mens' : g === 'women' ? 'womens' : '',
     req.colour,
     ...(req.styles || []).filter(s => !SOFT_STYLES.has(s)),
-    req.item || req.keyword || '',
+    ...(req.modifiers || []),
+    term || (req.item && SEARCH_AS[req.item]?.[0]) || req.item || req.keywordSearch || req.keyword || '',
   ].filter(Boolean).join(' ');
+}
+
+// Every search to run at one shop. When the shopper didn't say men's or women's, the shop is searched
+// for both, so one side doesn't crowd the other out of the first page of results.
+// shop.sells ('men'|'women') = the shop only sells one side, so no need to split.
+export function searchQueries(req, { shop = {}, splitGender = true, gender = true } = {}) {
+  const terms = (req.item && SEARCH_AS[req.item]) || [req.item || req.keywordSearch || req.keyword || ''];
+  const sides = !gender ? [null]
+    : req.gender ? [req.gender]
+    : shop.sells || !splitGender ? [null]
+    : ['men', 'women'];
+  const out = [];
+  for (const term of terms) for (const side of sides) {
+    out.push({ q: searchText(req, { gender: side || false, term }), gender: side });
+  }
+  return out;
 }
 
 export function hasSomethingToFind(req) {

@@ -102,3 +102,22 @@ test('product data read from page markup', () => {
   assert.equal(meta.title, 'Black Jeans');
   assert.equal(meta.price, 57);
 });
+
+test('products are tagged men\'s or women\'s, and ski trousers match their many names', async () => {
+  const { genderOf, pickBalanced } = await import('../lib/match.js');
+  assert.equal(genderOf('Nevica Vail Ski Pant Mens'), 'men');
+  assert.equal(genderOf("Roxy Women's Arctic Pant"), 'women');
+  assert.equal(genderOf('Luxe Ski Pants'), null);
+  assert.equal(genderOf('Luxe Ski Pants', { sells: 'women' }), 'women');
+  const req = parseRequest('salopettes');
+  for (const title of ['Dare 2B Rove Warm Lined Salopettes', 'Slim Ski Pants', "Women's Gingham Ski Trousers", 'Spyder Snow Pants']) {
+    assert.ok(judge({ title, url: 'https://x.test/p', price: 50, variants: [] }, req, { id: 'x', name: 'X' }).card, title);
+  }
+  assert.ok(!judge({ title: 'Slim Chino Trousers', url: 'https://x.test/p', price: 50, variants: [] }, req, { id: 'x', name: 'X' }).card);
+  // taking turns: a women's-heavy shop page can't fill every slot
+  const picked = pickBalanced([
+    { gender: 'men', links: ['https://x.test/m1-salopettes', 'https://x.test/m2-salopettes'] },
+    { gender: 'women', links: ['https://x.test/w1-salopettes', 'https://x.test/w2-salopettes', 'https://x.test/w3-salopettes'] },
+  ], req, 3);
+  assert.deepEqual(picked, ['https://x.test/m1-salopettes', 'https://x.test/w1-salopettes', 'https://x.test/m2-salopettes']);
+});

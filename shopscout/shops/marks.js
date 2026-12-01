@@ -2,7 +2,7 @@
 // including stock for every size, so we read those directly.
 import { getPage, mapLimit } from '../lib/http.js';
 import { judge, linkScore, colourRegex } from '../lib/match.js';
-import { searchText } from '../lib/parse.js';
+import { searchQueries } from '../lib/parse.js';
 
 const IMG = id => `https://assets.digitalcontent.marksandspencer.app/image/upload/w_600,q_auto,f_auto/${id}`;
 
@@ -29,25 +29,38 @@ export const marks = {
   name: 'Marks & Spencer',
   domain: 'marksandspencer.com',
   async search(req, { maxPages = 10 } = {}) {
-    const q = searchText(req);
-    const page = await getPage(`https://www.marksandspencer.com/search?searchTerm=${encodeURIComponent(q)}`);
-    const data = nextData(page.html);
-    const list = data?.props?.pageProps?.serverSideGqlResponseFed?.searchResultData?.search?.results?.products || [];
+    const queries = searchQueries(req, { shop: marks });
+    const lists = await Promise.all(queries.map(async ({ q, gender }) => {
+      try {
+        const page = await getPage(`https://www.marksandspencer.com/search?searchTerm=${encodeURIComponent(q)}`);
+        const data = nextData(page.html);
+        return (data?.props?.pageProps?.serverSideGqlResponseFed?.searchResultData?.search?.results?.products || []).map(p => ({ p, gender }));
+      } catch { return []; }
+    }));
+    // take turns between the searches (men's / women's...), one entry per product
+    const list = [], seenIds = new Set();
+    for (let i = 0; lists.some(l => i < l.length); i++) {
+      for (const l of lists) {
+        const x = l[i]; if (!x) continue;
+        const id = x.p.id || x.p.seoPath || x.p.title;
+        if (!seenIds.has(id)) { seenIds.add(id); list.push(x); }
+      }
+    }
     const wantC = req.colour ? colourRegex(req.colour) : null;
 
-    const candidates = list.map((p, i) => {
+    const candidates = list.map(({ p, gender }, i) => {
       const colourVariant = wantC ? (p.variants || []).find(v => wantC.test(v.colour || '')) : p.variants?.[0];
       const path = (p.seoPath || '').split('?')[0];
       const colourParam = (colourVariant?.colour || '').toUpperCase();
       return {
-        p, colourVariant, i,
+        p, colourVariant, i, gender,
         url: `https://www.marksandspencer.com${path}${colourParam ? `?color=${encodeURIComponent(colourParam)}` : ''}`,
         price: firstNumber(p.price?.listPrice) ?? firstNumber(p.price) ?? colourVariant?.price,
       };
     // products with no colours listed here are kept: their colour is checked on their own page
     }).filter(c => !wantC || c.colourVariant || !(c.p.variants || []).length)
       .filter(c => req.maxPrice == null || c.price == null || c.price <= req.maxPrice + 0.001)
-      .map(c => ({ ...c, s: linkScore(`${c.p.title} ${c.p.productDefinition || ''} ${c.url}`, req) - c.i * 0.01 }))
+      .map(c => ({ ...c, s: linkScore(`${c.p.title} ${c.p.productDefinition || ''} ${c.url}`, c.gender && !req.gender ? { ...req, gender: c.gender } : req) - c.i * 0.01 }))
       .filter(c => c.s > -3)
       .sort((a, b) => b.s - a.s)
       .slice(0, maxPages);
@@ -82,6 +95,7 @@ export const marks = {
         image: mainAsset(c.colourVariant) ? IMG(mainAsset(c.colourVariant)) : null,
         currency: 'GBP',
         price: c.price,
+        genderHint: c.gender,
         variants: variants.map(v => ({ ...v, image: null })),
       };
       const r = judge(product, req, marks);
