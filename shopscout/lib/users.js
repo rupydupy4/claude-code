@@ -1,12 +1,12 @@
-// Shopper accounts: email + password (salted scrypt hash), saved searches, alerts and
+// Shopper accounts: email + password (salted scrypt hash) and/or Google sign-in, saved searches, alerts and
 // phone-notification subscriptions. Saved in data/users.json.
 import { randomBytes } from 'node:crypto';
 import { readJson, writeJson } from './store.js';
 import { hashPassword, verifyPassword } from './auth.js';
 
 const FILE = 'users.json';
-const db = readJson(FILE, { byId: {}, byEmail: {} });
-db.byId ||= {}; db.byEmail ||= {};
+const db = readJson(FILE, { byId: {}, byEmail: {}, byGoogle: {} });
+db.byId ||= {}; db.byEmail ||= {}; db.byGoogle ||= {};
 let timer = null;
 function save() {
   clearTimeout(timer);
@@ -33,6 +33,31 @@ export function createUser(email, password) {
   return u;
 }
 
+// Sign in with Google: the same Google account always gets the same ShopScout account.
+// A Google email that matches an existing account is linked to it (Google has verified the email).
+export function googleUser({ sub, email, name }) {
+  const known = db.byId[db.byGoogle[sub]];
+  if (known) return { user: known, created: false };
+  email = normEmail(email);
+  const byEmail = db.byId[db.byEmail[email]];
+  if (byEmail) {
+    // Emails aren't checked when someone signs up with a password, so a password account with this
+    // email might not have been made by its owner. Google has proved who owns the email: the old
+    // password is removed (the owner can set a new one) and the caller signs out other sessions.
+    byEmail.googleSub = sub; db.byGoogle[sub] = byEmail.id;
+    delete byEmail.hash; delete byEmail.salt;
+    if (name && !byEmail.name) byEmail.name = name;
+    save();
+    return { user: byEmail, created: false, linked: true };
+  }
+  const u = { id: id(), email, name: name || null, googleSub: sub, createdAt: Date.now(), saved: [], alerts: [], push: [] };
+  db.byId[u.id] = u; db.byEmail[email] = u.id; db.byGoogle[sub] = u.id;
+  save();
+  return { user: u, created: true };
+}
+
+export const hasPassword = u => !!(u && u.hash && u.salt);
+
 export function checkLogin(email, password) {
   const u = db.byId[db.byEmail[normEmail(email)]];
   return u && verifyPassword(password, u) ? u : null;
@@ -42,14 +67,19 @@ export function getUser(uid) { return db.byId[uid] || null; }
 
 export function changePassword(uid, current, next) {
   const u = getUser(uid);
-  if (!u || !verifyPassword(current, u)) throw new Error('Your current password is wrong.');
+  if (!u) throw new Error('Not signed in.');
+  // Google-only accounts can add a password without one (they're already signed in)
+  if (hasPassword(u) && !verifyPassword(current, u)) throw new Error('Your current password is wrong.');
   if (typeof next !== 'string' || next.length < 8) throw new Error('Use at least 8 characters for the new password.');
+  if (next.length > 200) throw new Error('That password is too long.');
   Object.assign(u, hashPassword(next)); save();
 }
 
 export function deleteUser(uid) {
   const u = getUser(uid); if (!u) return false;
-  delete db.byEmail[u.email]; delete db.byId[uid]; flushNow();
+  delete db.byEmail[u.email]; delete db.byId[uid];
+  if (u.googleSub) delete db.byGoogle[u.googleSub];
+  flushNow();
   return true;
 }
 
@@ -57,7 +87,7 @@ export function deleteUser(uid) {
 export function exportUser(uid) {
   const u = getUser(uid); if (!u) return null;
   return {
-    email: u.email, createdAt: new Date(u.createdAt).toISOString(),
+    email: u.email, name: u.name || null, signInWithGoogle: !!u.googleSub, createdAt: new Date(u.createdAt).toISOString(),
     savedSearches: u.saved.map(s => ({ search: s.q, alerts: s.alerts, created: new Date(s.createdAt).toISOString(), lastChecked: s.lastRun ? new Date(s.lastRun).toISOString() : null })),
     alerts: u.alerts.map(a => ({ search: a.q, at: new Date(a.at).toISOString(), products: a.items.map(i => ({ title: i.title, shop: i.shop, price: i.price, url: i.url })) })),
     notificationDevices: u.push.length,
@@ -65,7 +95,7 @@ export function exportUser(uid) {
 }
 
 export function publicUser(u) {
-  return { email: u.email, saved: u.saved.length, unread: u.alerts.filter(a => !a.read).length, pushDevices: u.push.length };
+  return { email: u.email, name: u.name || null, google: !!u.googleSub, hasPassword: hasPassword(u), saved: u.saved.length, unread: u.alerts.filter(a => !a.read).length, pushDevices: u.push.length };
 }
 
 /* ---------- saved searches ---------- */
@@ -156,4 +186,5 @@ export function removePush(uid, endpoint) {
 }
 
 export function userCount() { return Object.keys(db.byId).length; }
+export function googleCount() { return Object.keys(db.byGoogle).length; }
 export function savedCount() { return Object.values(db.byId).reduce((n, u) => n + u.saved.length, 0); }

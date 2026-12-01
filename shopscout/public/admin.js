@@ -50,6 +50,7 @@ function showLogin() {
 function showApp() {
   $('#loginView').hidden = true; $('#appView').hidden = false; $('#topActions').hidden = false;
   loadShops().then(loadOverview, loadOverview);
+  loadGoogle().catch(() => {});
 }
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -78,11 +79,45 @@ $('#pwForm').addEventListener('submit', async e => {
   } catch (err) { $('#pwErr').textContent = err.message; $('#pwErr').hidden = false; }
 });
 
+/* ---------- Sign in with Google ---------- */
+async function loadGoogle() {
+  const g = await api('/google');
+  $('#googleState').textContent = g.enabled ? `On · ${g.users} account${g.users === 1 ? '' : 's'} use it` : 'Off';
+  $('#googleState').className = 'pill ' + (g.enabled ? 'ok' : '');
+  $('#googleRedirect').textContent = g.redirectUri;
+  $('#googleWhere').textContent = g.usableHere
+    ? 'Add the address above for every address people use to reach ShopScout (Google only allows localhost or an https website).'
+    : 'Google only accepts localhost or an https website, so the Google button stays hidden on this address (e.g. your Wi-Fi link) until ShopScout is online.';
+  const f = $('#googleForm');
+  f.clientId.value = g.clientId || '';
+  f.clientSecret.value = '';
+  f.clientSecret.placeholder = g.hasSecret ? 'Saved (leave empty to keep it)' : 'GOCSPX-…';
+  $('#googleOff').hidden = !g.enabled || g.fromEnv;
+  for (const el of f.elements) el.disabled = g.fromEnv;
+  if (g.fromEnv) $('#googleMsg').textContent = 'Set by the server settings (GOOGLE_CLIENT_ID).';
+}
+$('#googleForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target;
+  $('#googleMsg').textContent = 'Saving…';
+  try {
+    const r = await api('/google', { body: { clientId: f.clientId.value, clientSecret: f.clientSecret.value } });
+    $('#googleMsg').textContent = r.enabled ? 'Saved. The Google button now shows on the sign-in page.' : 'Saved.';
+    loadGoogle();
+  } catch (err) { $('#googleMsg').textContent = err.message; }
+});
+$('#googleOff').addEventListener('click', async () => {
+  if (!confirm('Turn off Sign in with Google? People who only use Google will need to add a password to sign in.')) return;
+  await api('/google', { body: { clientId: '', clientSecret: '' } }).catch(err => alert(err.message));
+  $('#googleMsg').textContent = 'Turned off.';
+  loadGoogle();
+});
+
 /* ---------- tabs ---------- */
 $$('.tabs button').forEach(b => b.addEventListener('click', () => {
   $$('.tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
   $$('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== b.dataset.tab; });
-  if (b.dataset.tab === 'overview') loadOverview();
+  if (b.dataset.tab === 'overview') { loadOverview(); loadGoogle().catch(() => {}); }
   if (b.dataset.tab === 'shops') loadShops();
   if (b.dataset.tab === 'searches') loadSearches();
 }));

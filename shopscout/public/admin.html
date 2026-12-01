@@ -78,6 +78,25 @@
           <p class="muted" id="alertNote"></p>
         </div>
       </div>
+      <div class="panel" id="googlePanel">
+        <h2>Sign in with Google <span class="pill" id="googleState"></span></h2>
+        <ol class="muted small steps">
+          <li>Go to <b>console.cloud.google.com</b> → APIs &amp; Services → <b>OAuth consent screen</b>. Choose <b>External</b>, give it the name ShopScout and your email, and save.</li>
+          <li>Then <b>Credentials</b> → Create credentials → <b>OAuth client ID</b> → type <b>Web application</b>.</li>
+          <li>Under <b>Authorised redirect URIs</b>, add exactly: <code id="googleRedirect"></code></li>
+          <li>Copy the <b>Client ID</b> and <b>Client secret</b> it shows you into the boxes below.</li>
+        </ol>
+        <p class="muted small" id="googleWhere"></p>
+        <form id="googleForm" class="gform">
+          <label>Client ID <input name="clientId" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com"></label>
+          <label>Client secret <input name="clientSecret" type="password" autocomplete="off" spellcheck="false" placeholder="GOCSPX-…"></label>
+          <div class="row">
+            <button type="submit" class="primary">Save</button>
+            <button type="button" class="linkish" id="googleOff" hidden>Turn off</button>
+            <span class="muted small" id="googleMsg"></span>
+          </div>
+        </form>
+      </div>
       <div class="grid2">
         <div class="panel">
           <h2>Shops people went to <span class="muted small">"View at shop" clicks, 7 days</span></h2>

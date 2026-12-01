@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = n => '£' + (Number.isInteger(n) ? n : Number(n).toFixed(2));
 const LOCAL_KEY = 'shopscout_saved_v1';
-let mode = 'login';
+let mode = 'signup';
 let me = null;
 
 async function api(path, opts = {}) {
@@ -32,6 +32,7 @@ document.querySelectorAll('.auth-tabs button').forEach(b => b.addEventListener('
   mode = b.dataset.mode;
   document.querySelectorAll('.auth-tabs button').forEach(x => x.setAttribute('aria-selected', x === b));
   $('#authBtn').textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+  $('#authTitle').textContent = mode === 'signup' ? 'Create your account' : 'Welcome back';
   $('#pwHint').hidden = mode !== 'signup';
   $('#authForm [name=password]').autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
   $('#authErr').hidden = true;
@@ -67,8 +68,22 @@ async function load() {
   me = d;
   $('#signedOut').hidden = d.signedIn;
   $('#signedIn').hidden = !d.signedIn;
+  $('#googleBtn').hidden = !d.google;
+  $('#orLine').hidden = !d.google;
   if (!d.signedIn) return;
-  $('#whoami').textContent = d.user.email;
+  // searches saved on this device before signing in (e.g. via Google) move into the account
+  await importLocalSaved();
+  $('#whoami').textContent = d.user.name ? `${d.user.name} · ${d.user.email}` : d.user.email;
+  // Google-only accounts: "add a password" instead of "change", and confirm deletion by email
+  const pw = d.user.hasPassword;
+  $('#googleNote').hidden = !d.user.google || pw;
+  $('#currentWrap').hidden = !pw;
+  $('#currentWrap input').required = pw;
+  $('#pwBtn').textContent = pw ? 'Change password' : 'Add a password';
+  $('#delPwWrap').hidden = !pw;
+  $('#delPwWrap input').required = pw;
+  $('#delConfirmWrap').hidden = pw;
+  $('#delConfirmWrap input').required = !pw;
   $('#alertEvery').textContent = `Checked about every ${d.alertHours} hours`;
   pushStatus().catch(() => { $('#pushState').textContent = "Notifications couldn't start in this browser."; });
   await Promise.all([loadAlerts(), loadSaved()]);
@@ -180,7 +195,12 @@ $('#pwForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = new FormData(e.target);
   $('#pwErr').hidden = true;
-  try { await api('/password', { body: { current: f.get('current'), next: f.get('next') } }); alert('Password changed. Please sign in again.'); load(); }
+  try {
+    const r = await api('/password', { body: { current: f.get('current'), next: f.get('next') } });
+    e.target.reset();
+    alert(r.added ? 'Password added. You can now sign in with your email too.' : 'Password changed. Please sign in again.');
+    load();
+  }
   catch (err) { $('#pwErr').textContent = err.message; $('#pwErr').hidden = false; }
 });
 $('#logout').addEventListener('click', async () => { await api('/logout', { body: {} }).catch(() => {}); load(); });
@@ -189,8 +209,23 @@ $('#deleteForm').addEventListener('submit', async e => {
   if (!confirm('Delete your ShopScout account, saved searches and alerts for good?')) return;
   const f = new FormData(e.target);
   $('#delErr').hidden = true;
-  try { await api('/', { method: 'DELETE', body: { password: f.get('password') } }); alert('Your account has been deleted.'); location.href = '/'; }
+  try { await api('/', { method: 'DELETE', body: { password: f.get('password'), confirm: f.get('confirm') } }); alert('Your account has been deleted.'); location.href = '/'; }
   catch (err) { $('#delErr').textContent = err.message; $('#delErr').hidden = false; }
 });
+
+// Messages after coming back from Google (/account?google=...)
+{
+  const p = new URLSearchParams(location.search);
+  const g = p.get('google');
+  const msg = {
+    fail: p.get('msg') || "Google sign-in didn't work. Please try again.",
+    off: "Google sign-in isn't set up yet. Use your email for now.",
+    here: 'Google sign-in works once ShopScout is online (or on this computer at localhost). Use your email for now.',
+    busy: 'Too many tries. Please wait a few minutes.',
+  }[g];
+  if (msg) { $('#googleErr').textContent = msg.slice(0, 200); $('#googleErr').hidden = false; }
+  if (g) history.replaceState(null, '', '/account');
+  if (p.get('mode') === 'login') document.querySelector('.auth-tabs [data-mode="login"]').click();
+}
 
 load().catch(() => { $('#signedOut').hidden = false; });

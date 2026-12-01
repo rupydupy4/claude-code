@@ -19,6 +19,7 @@ import * as users from './lib/users.js';
 import { pushPublicKey, sendPush, startAlerts, alertState, checkSaved } from './lib/alerts.js';
 import { startHealthChecks, checkAllShops, healthState } from './lib/healthcheck.js';
 import { DATA_DIR } from './lib/store.js';
+import * as google from './lib/google.js';
 
 const PORT = +process.env.PORT || 8797;
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'public');
@@ -128,6 +129,16 @@ async function handleAdmin(req, res, url) {
     if (typeof next !== 'string' || next.length < 10) return json(res, 400, { error: 'Use at least 10 characters for the new password.' });
     auth.setPassword(next);
     return json(res, 200, { ok: true, note: 'Password changed. Please sign in again.' });
+  }
+  // Sign in with Google settings. The secret is never sent back to the browser.
+  if (path === '/google' && req.method === 'GET') {
+    const c = google.googleConfig();
+    return json(res, 200, { enabled: c.enabled, clientId: c.clientId, hasSecret: !!c.clientSecret, fromEnv: c.fromEnv, redirectUri: google.redirectUri(req), usableHere: google.googleUsableHere(req), users: users.googleCount() });
+  }
+  if (path === '/google' && req.method === 'POST') {
+    if (google.googleConfig().fromEnv) return json(res, 400, { error: 'Google sign-in is set by the server\'s settings (GOOGLE_CLIENT_ID), so it can\'t be changed here.' });
+    try { google.saveGoogleConfig(await readBody(req)); } catch (e) { return json(res, 400, { error: e.message }); }
+    return json(res, 200, { ok: true, enabled: google.googleConfig().enabled });
   }
   if (path === '/overview') {
     const clicks = clickSummary();
@@ -246,7 +257,11 @@ async function handleAccount(req, res, url) {
   }
   const me = userFrom(req);
   if (path === '/me') {
-    return json(res, 200, { signedIn: !!me, user: me ? users.publicUser(me.user) : null, pushKey: pushPublicKey(), alertHours: alertState().everyHours });
+    return json(res, 200, {
+      signedIn: !!me, user: me ? users.publicUser(me.user) : null, pushKey: pushPublicKey(), alertHours: alertState().everyHours,
+      // the Google button only shows when it's set up and Google will accept this address
+      google: google.googleConfig().enabled && google.googleUsableHere(req),
+    });
   }
   if (!me) return json(res, 401, { error: 'Please sign in.' });
   const uid = me.user.id;
@@ -257,7 +272,10 @@ async function handleAccount(req, res, url) {
   }
   if (path === '/password' && req.method === 'POST') {
     const { current, next } = await readBody(req);
+    const had = users.hasPassword(me.user);
     try { users.changePassword(uid, current, next); } catch (e) { return json(res, 400, { error: e.message }); }
+    // adding a first password (Google accounts) keeps you signed in; changing one signs out everywhere
+    if (!had) return json(res, 200, { ok: true, added: true });
     sessions.endAll('user', uid);
     return json(res, 200, { ok: true }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, '0'.repeat(64), 0) });
   }
@@ -265,8 +283,13 @@ async function handleAccount(req, res, url) {
     return json(res, 200, users.exportUser(uid), { 'content-disposition': 'attachment; filename="shopscout-my-data.json"' });
   }
   if (path === '/' && req.method === 'DELETE') {
-    const { password } = await readBody(req);
-    if (!users.checkLogin(me.user.email, password)) return json(res, 400, { error: 'Your password is wrong.' });
+    const { password, confirm } = await readBody(req);
+    if (users.hasPassword(me.user)) {
+      if (!users.checkLogin(me.user.email, password)) return json(res, 400, { error: 'Your password is wrong.' });
+    } else if (String(confirm || '').trim().toLowerCase() !== me.user.email) {
+      // Google-only accounts confirm by typing their email
+      return json(res, 400, { error: 'Type your email address exactly to confirm.' });
+    }
     users.deleteUser(uid); sessions.endAll('user', uid);
     return json(res, 200, { ok: true }, { 'set-cookie': sessions.cookie(req, USER_COOKIE, '0'.repeat(64), 0) });
   }
@@ -366,6 +389,35 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/api/admin/')) return await handleAdmin(req, res, url);
     if (url.pathname.startsWith('/api/account')) return await handleAccount(req, res, url);
     if (url.pathname === '/api/search') return await handleSearch(req, res, url);
+
+    // Sign in with Google: /auth/google sends the browser to Google, Google sends it back to the callback.
+    if (url.pathname === '/auth/google') {
+      const back = m => { res.writeHead(302, { location: '/account?google=' + m, 'cache-control': 'no-store' }); res.end(); };
+      if (!google.googleConfig().enabled) return back('off');
+      if (!google.googleUsableHere(req)) return back('here');
+      if (!allowed('google|' + clientIp(req), 30, 600 * 1000)) return back('busy');
+      const { url: to, cookie } = google.startUrl(req, url.searchParams.get('next'));
+      res.writeHead(302, { location: to, 'set-cookie': cookie, 'cache-control': 'no-store' });
+      return res.end();
+    }
+    if (url.pathname === '/auth/google/callback') {
+      try {
+        const { profile, next, clearCookie } = await google.finish(req, url);
+        const { user, linked } = users.googleUser(profile);
+        if (linked) sessions.endAll('user', user.id); // see users.googleUser: an old password was removed
+        const token = sessions.create('user', user.id, USER_SESSION_MS);
+        res.writeHead(302, {
+          location: next,
+          'set-cookie': [clearCookie, sessions.cookie(req, USER_COOKIE, token, USER_SESSION_MS)],
+          'cache-control': 'no-store',
+        });
+        return res.end();
+      } catch (e) {
+        if (!e.clearCookie) console.error('[google]', e);
+        res.writeHead(302, { location: '/account?google=fail&msg=' + encodeURIComponent(e.clearCookie ? e.message : 'Google sign-in didn\'t work. Please try again.'), ...(e.clearCookie ? { 'set-cookie': e.clearCookie } : {}), 'cache-control': 'no-store' });
+        return res.end();
+      }
+    }
     if (url.pathname === '/api/shops') {
       return json(res, 200, { shops: activeShops().map(s => ({ id: s.id, name: s.name, domain: s.domain })), blocked: BLOCKED });
     }

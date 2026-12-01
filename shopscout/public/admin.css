@@ -151,3 +151,14 @@ dialog::backdrop { background: rgba(0, 0, 0, .35); }
   .shop-row .meta { grid-column: 1 / -1; grid-row: 2; }
   .top-actions { gap: 12px; font-size: 13px; }
 }
+
+/* Sign in with Google panel */
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+#googleState:not(.ok) { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.steps { margin: 4px 0 10px; padding-left: 20px; display: grid; gap: 4px; }
+.steps code { word-break: break-all; user-select: all; }
+.gform { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+.gform label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; }
+.gform input { font: inherit; font-weight: 400; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 9px 11px; width: 100%; }
+.gform .row { grid-column: 1 / -1; justify-content: flex-start; align-items: center; }
+@media (max-width: 640px) { .gform { grid-template-columns: 1fr; } }

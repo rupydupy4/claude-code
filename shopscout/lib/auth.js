@@ -16,7 +16,8 @@ export function hashPassword(password, salt = randomBytes(16).toString('hex')) {
   return { salt, hash: scryptSync(password, salt, 64).toString('hex') };
 }
 export function verifyPassword(password, record) {
-  if (!record || typeof password !== 'string' || password.length > 200) return false;
+  // accounts made with Google have no password at all
+  if (!record || !record.hash || !record.salt || typeof password !== 'string' || password.length > 200) return false;
   const got = Buffer.from(hashPassword(password, record.salt).hash, 'hex');
   const want = Buffer.from(record.hash, 'hex');
   return got.length === want.length && timingSafeEqual(got, want);
