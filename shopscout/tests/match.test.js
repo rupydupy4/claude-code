@@ -174,3 +174,15 @@ test('ski brands marking sides with W / M', () => {
   assert.ok(judge({ ...base, title: 'Revent 3L Jacket M' }, men, { name: 'Atomic' }).card);
   assert.equal(judge({ ...base, title: 'Revent 3L Jacket M' }, parseRequest('ski jacket'), { name: 'Atomic' }).card.gender, 'men');
 });
+
+test('a brand name used as an ordinary word in a product name is not that brand', () => {
+  const req = parseRequest('dope snow');
+  const base = { url: 'https://shop.example/products/x', currency: 'GBP', price: 20, inStock: true, variants: [] };
+  assert.equal(judge({ ...base, title: 'Dope Graphic Tee', brand: 'Fashion Nova' }, req, { name: 'Fashion Nova' }).reject, 'brand');
+  assert.ok(judge({ ...base, title: 'Dope Snow Annok Jacket', brand: 'Dope' }, req, { name: 'Some Shop' }).card);
+  assert.ok(judge({ ...base, title: 'Dope Snow Annok Jacket', brand: 'Snow Distributors Ltd' }, req, { name: 'Some Shop' }).card);
+  // collaborations still count: "Carhartt WIP x Nike Hoodie"
+  assert.ok(judge({ ...base, title: 'Carhartt WIP x Nike Hoodie', brand: 'Carhartt WIP' }, parseRequest('Nike hoodie'), { name: 'END.' }).card);
+  assert.equal(parseRequest('Line skis').brand, 'Line');
+  assert.equal(parseRequest('black long line coat').brand, null);
+});

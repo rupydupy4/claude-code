@@ -165,6 +165,8 @@ h1 { font-family: var(--display); font-weight: 600; font-size: clamp(34px, 5.4vw
 .card .via { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .card .via a { position: relative; z-index: 1; color: var(--ink); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
 .empty { color: var(--muted); padding: 48px 0; text-align: center; max-width: 34em; margin: 0 auto; }
+.empty b { color: var(--ink); font-weight: 600; }
+.empty .brand-out { display: table; margin: 18px auto 0; padding: 11px 20px; border-radius: 999px; background: var(--ink); color: var(--bg); text-decoration: none; font-weight: 600; }
 
 /* ---------- saved searches ---------- */
 .saved { margin: 48px auto 0; max-width: 720px; text-align: left; }

@@ -35,6 +35,43 @@ const S = {
 };
 S['Jordan'] = S['Nike'];
 
+// Brands whose sites (and stockists) don't let apps search them: when a search for one of these finds
+// nothing, the shopper gets a button to the brand's own site instead of a bare "no matches".
+const HOME = {
+  'Dope': 'https://www.dopesnow.com', 'Helly Hansen': 'https://www.hellyhansen.com', 'Rossignol': 'https://www.rossignol.com',
+  'Peak Performance': 'https://www.peakperformance.com', 'Norrøna': 'https://www.norrona.com', 'Haglöfs': 'https://www.haglofs.com',
+  'Mammut': 'https://www.mammut.com', 'Kjus': 'https://www.kjus.com', 'Colmar': 'https://www.colmar.com', 'Montec': 'https://www.montecwear.com',
+  'Rab': 'https://rab.equipment', 'Dare 2b': 'https://www.dare2b.com', 'Trespass': 'https://www.trespass.com',
+  'Mountain Warehouse': 'https://www.mountainwarehouse.com', 'Siroko': 'https://www.siroko.com', 'Icepeak': 'https://www.icepeak.com',
+  'Perfect Moment': 'https://www.perfectmoment.com', 'Bogner': 'https://www.bogner.com', 'Poivre Blanc': 'https://www.poivreblanc.com',
+  'Protest': 'https://www.protest.eu', 'Odlo': 'https://www.odlo.com', 'Vaude': 'https://www.vaude.com', 'Ortovox': 'https://www.ortovox.com',
+  'Marmot': 'https://www.marmot.com', 'Scott': 'https://www.scott-sports.com', 'Sweet Protection': 'https://www.sweetprotection.com',
+  'Oakley': 'https://www.oakley.com', 'Mountain Hardwear': 'https://www.mountainhardwear.com', 'Icebreaker': 'https://www.icebreaker.com',
+  'Descente': 'https://www.descente.com', 'Colourwear': 'https://www.colourwear.com', 'Airblaster': 'https://airblaster.com',
+  'Henri Duvillard': 'https://www.henri-duvillard.com', 'La Sportiva': 'https://www.lasportiva.com', 'Lafuma': 'https://www.lafuma.com',
+  'Luhta': 'https://www.luhta.com', 'Maloja': 'https://www.maloja.de', 'Hestra': 'https://hestragloves.com', 'Dainese': 'https://www.dainese.com',
+  'Mountain Force': 'https://www.mountainforce.com', 'Wedze': 'https://www.decathlon.co.uk', 'Swany': 'https://www.swany.com', 'Therm-ic': 'https://www.therm-ic.com', 'Falke': 'https://www.falke.com',
+  'Stance': 'https://www.stance.com', 'Kappa': 'https://www.kappa.com', 'Dior': 'https://www.dior.com', 'Fendi': 'https://www.fendi.com',
+  'Prada': 'https://www.prada.com', 'Bonfire': 'https://www.bonfiresnow.com',
+  'Analog': 'https://www.burton.com', 'Line': 'https://lineskis.com', 'Ride': 'https://www.ridesnowboards.com', 'Nikita': 'https://www.nikitaclothing.com',
+  // brands whose own shops ShopScout searches, but only in some countries (US / Canada / Ireland)
+  'Black Diamond': 'https://www.blackdiamondequipment.com', 'Flylow': 'https://www.flylowgear.com', 'Karbon': 'https://www.karbon.com',
+  'Mackage': 'https://www.mackage.com', 'Mons Royale': 'https://www.monsroyale.com', 'Outdoor Research': 'https://www.outdoorresearch.com',
+  'Smartwool': 'https://www.smartwool.com', 'Spyder': 'https://www.spyder.com', 'Stio': 'https://www.stio.com', 'Strafe': 'https://www.strafeouterwear.com',
+  'Sunice': 'https://www.sunice.com', 'ThirtyTwo': 'https://www.thirtytwo.com', 'Halti': 'https://www.halti.com', 'Killtec': 'https://www.killtec.de',
+  'Sportalm': 'https://www.sportalm.at', "O'Neill": 'https://www.oneill.com', 'Never Summer': 'https://www.neversummer.com',
+  'Lib Tech': 'https://www.lib-tech.com', 'Bataleon': 'https://www.bataleon.com', 'Anon': 'https://www.anonoptics.com', 'Burton': 'https://www.burton.com',
+  'Holden': 'https://www.holdenouterwear.com', 'Jones': 'https://www.jonessnowboards.com', 'Quiksilver': 'https://www.quiksilver.com', 'DC': 'https://www.dcshoes.com',
+};
+
+// The brand's own site for a search that found nothing: its search (when we know it) or its home page.
+export function brandHome(brand, country, words = '') {
+  const tpl = S[brand]?.[country || 'GB'];
+  if (tpl) { const url = tpl.replace('{q}', encodeURIComponent(words || brand)); return { url, site: site(url) }; }
+  if (HOME[brand]) return { url: HOME[brand], site: site(HOME[brand]) };
+  return null;
+}
+
 // "Nike Sportswear Tech Fleece Hoodie - Black/White [DQ1234]" -> "Sportswear Tech Fleece Hoodie"
 function productWords(title, brandRe) {
   let t = String(title || '').replace(brandRe, ' ');
@@ -45,13 +82,14 @@ function productWords(title, brandRe) {
   return t || String(title || '');
 }
 
+const site = url => new URL(url).hostname.replace(/^(www|uk|us|ca|au|nz|eu|usa)\./, '');
+
 // The brand's own site, searched for this product: { url, site: 'nike.com' } or null.
 export function brandLink(brand, title, country, brandRe) {
   const tpl = S[brand]?.[country || 'GB'];
   if (!tpl) return null;
   const words = productWords(title, brandRe);
   const url = tpl.replace('{q}', encodeURIComponent(words));
-  const host = new URL(url).hostname.replace(/^(www|uk|us|ca|au|nz|eu|usa)\./, '');
-  return { url, site: host };
+  return { url, site: site(url) };
 }
 export const hasBrandSite = brand => !!S[brand];

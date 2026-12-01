@@ -4,6 +4,7 @@
 import { parseRequest, withCountry, searchQueries, searchText, hasSomethingToFind } from './lib/parse.js';
 import { judge, linkScore } from './lib/match.js';
 import { currencyOf } from './lib/countries.js';
+import { brandHome } from './lib/brandsites.js';
 import { shopsIn } from './shops.js';
 
 const API = 'api/2025-01/graphql.json';
@@ -168,15 +169,20 @@ export async function searchAll(text, chosenCountry, emit, signal) {
   for (const s of shopsIn(parsed.country)) {
     if (!queue.includes(s)) emit({ type: 'shop', shop: s.id, skipped: parsed.gender === 'men' ? "women's only" : "men's only", cards: [] });
   }
+  let found = 0;
   const worker = async () => {
     while (queue.length) {
       if (signal?.aborted) return;
       const shop = queue.shift();
       const r = await searchShop(shop, parsed, signal);
       if (signal?.aborted) return;
+      found += r.cards.length;
       emit({ type: 'shop', shop: shop.id, ...r });
     }
   };
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
-  if (!signal?.aborted) emit({ type: 'done' });
+  if (signal?.aborted) return;
+  // a brand none of our shops sell (its own site blocks apps): point to the brand's own site instead
+  const home = !found && parsed.brand ? brandHome(parsed.brand, parsed.country, [parsed.colour, parsed.item || parsed.keyword].filter(Boolean).join(' ')) : null;
+  emit({ type: 'done', brandHome: home ? { ...home, brand: parsed.brand } : null });
 }

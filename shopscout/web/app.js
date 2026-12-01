@@ -5,6 +5,9 @@ import { SHOPS } from './shops.js';
 import { COUNTRIES } from './lib/countries.js';
 
 const $ = s => document.querySelector(s);
+
+// keeps the page itself fresh after updates (see sw.js)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 const form = $('#form'), q = $('#q'), go = $('#go');
 const grid = $('#grid'), empty = $('#empty');
 let cards = [];
@@ -290,6 +293,7 @@ function handle(ev) {
   if (ev.type === 'done') {
     if (ev.note) { $('#shops').innerHTML = ''; empty.hidden = false; empty.textContent = ev.note; $('#resultsTitle').textContent = ''; $('#saveBtn').hidden = true; current = null; return; }
     current.done = true;
+    current.brandHome = ev.brandHome || null;
     updateShopsSummary();
     updateSavedAfterRun();
     render(true);
@@ -378,6 +382,13 @@ function render(final) {
     empty.textContent = cards.length
       ? 'Nothing left after your filters. Turn some shops back on or untick "only where my size is confirmed".'
       : 'None of the shops had something matching all of that right now. Try a higher budget, a different colour, or leave the size out.';
+    // a brand we can't reach: say why, and offer the brand's own site
+    const bh = !cards.length && current?.brandHome;
+    if (bh) {
+      empty.innerHTML = `None of the shops we can check in ${esc(IN[current.country] || 'your country')} have <b>${esc(bh.brand)}</b> right now. `
+        + `Some brands don't let apps like ShopScout search their own shop, and some only sell in other countries.`
+        + `<a class="brand-out" href="${esc(bh.url)}" target="_blank" rel="noopener">Shop ${esc(bh.brand)} on ${esc(bh.site)} ›</a>`;
+    }
   }
 
   // only label men's/women's when the request didn't already say

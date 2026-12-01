@@ -171,21 +171,21 @@ export const BRANDS = {
   'Henri Duvillard': ['henri duvillard'], 'Hestra': ['hestra'], 'Holden': ['holden'], 'Icebreaker': ['icebreaker'], 'Icepeak': ['icepeak'],
   'J.Lindeberg': ['j.lindeberg', 'j lindeberg', 'jlindeberg', 'lindeberg'], 'Jack Wolfskin': ['jack wolfskin'], 'Jones': ['jones snowboards', 'jones'],
   'Karbon': ['karbon'], 'Killtec': ['killtec'], 'Kjus': ['kjus'], 'La Sportiva': ['la sportiva'], 'Lafuma': ['lafuma'], 'L1': ['l1 premium goods', 'l1'],
-  'Lib Tech': ['lib tech', 'libtech'], 'Line': ['line skis'], 'Luhta': ['luhta'], 'Mackage': ['mackage'], 'Maloja': ['maloja'], 'Mammut': ['mammut'],
+  'Lib Tech': ['lib tech', 'libtech'], 'Line': ['line skis', 'line'], 'Luhta': ['luhta'], 'Mackage': ['mackage'], 'Maloja': ['maloja'], 'Mammut': ['mammut'],
   'Marmot': ['marmot'], 'Mons Royale': ['mons royale'], 'Montec': ['montec'], 'Mountain Equipment': ['mountain equipment'], 'Mountain Force': ['mountain force'],
   'Mountain Hardwear': ['mountain hardwear'], 'Mountain Warehouse': ['mountain warehouse'], 'Nikita': ['nikita'], 'Nitro': ['nitro snowboards', 'nitro'],
   'Never Summer': ['never summer'], 'Norrøna': ['norrøna', 'norrona'], 'Odlo': ['odlo'], "O'Neill": ["o'neill", 'oneill', 'o neill'], 'Obermeyer': ['obermeyer'],
   'Ortovox': ['ortovox'], 'Outdoor Research': ['outdoor research'], 'Peak Performance': ['peak performance'], 'Perfect Moment': ['perfect moment'],
   'Phenix': ['phenix'], 'Picture': ['picture organic clothing', 'picture organic', 'picture'], 'Planks': ['planks'], 'Poivre Blanc': ['poivre blanc'],
-  'Prada': ['prada'], 'Protest': ['protest'], 'Ride': ['ride snowboards'], 'Rossignol': ['rossignol'], 'Roxy': ['roxy'], 'Schöffel': ['schöffel', 'schoffel'],
-  'Scott': ['scott sports'], 'Smartwool': ['smartwool'], 'Sportalm': ['sportalm'], 'Stance': ['stance'], 'Stio': ['stio'], 'Strafe': ['strafe'],
+  'Prada': ['prada'], 'Protest': ['protest'], 'Ride': ['ride snowboards', 'ride'], 'Rossignol': ['rossignol'], 'Roxy': ['roxy'], 'Schöffel': ['schöffel', 'schoffel'],
+  'Scott': ['scott sports', 'scott'], 'Smartwool': ['smartwool'], 'Sportalm': ['sportalm'], 'Stance': ['stance'], 'Stio': ['stio'], 'Strafe': ['strafe'],
   'Sunice': ['sunice'], 'Sweet Protection': ['sweet protection'], 'Swany': ['swany'], 'Therm-ic': ['therm-ic', 'thermic'], 'ThirtyTwo': ['thirtytwo', 'thirty two', '32 snowboarding'],
   'Toni Sailer': ['toni sailer'], 'Trespass': ['trespass'], 'Trew': ['trew gear', 'trew'], 'Trashbags': ['trashbags'], 'Vaude': ['vaude'], 'Vuarnet': ['vuarnet'],
   'Westbeach': ['westbeach'], 'Wedze': ['wedze'], 'X-Bionic': ['x-bionic', 'x bionic'], 'Siroko': ['siroko'], 'OOSC': ['oosc'], '686': ['686'],
 };
 const AMBIGUOUS_BRANDS = new Set(['palace', 'supreme', 'champion', 'represent', 'boss', 'ald', 'rab', 'columbia', 'diesel',
   'anon', 'analog', 'atomic', 'arbor', 'bonfire', 'dope', 'dc', 'holden', 'jones', 'l1', 'nitro', 'picture', 'planks', 'protest',
-  'stance', 'strafe', 'trew', 'phenix', 'nikita', 'cordova', '686', 'terrex']);
+  'stance', 'strafe', 'trew', 'phenix', 'nikita', 'cordova', '686', 'terrex', 'line', 'ride', 'scott', 'roxy', 'jones', 'kappa', 'stio', 'swany']);
 const BRAND_ALIASES =Object.entries(BRANDS).flatMap(([b, as]) => as.map(a => [a, b])).sort((x, y) => y[0].length - x[0].length);
 export const brandPattern = alias => alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\.\s?/g, '\\.?\\s?').replace(/ /g, '[- ]?').replace(/'/g, "'?").replace(/&/g, '(?:&|and)');
 export const brandRegex = brand => new RegExp(`(^|[^a-z])(${(BRANDS[brand] || [brand.toLowerCase()]).map(brandPattern).join('|')})($|[^a-z])`, 'i');

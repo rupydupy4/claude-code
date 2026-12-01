@@ -101,7 +101,15 @@ export function judge(p, req, shop) {
     const named = brandRegex(req.brand);
     // (a brand's own shop counts too: Goldbergh's brand field is a stock code, not "Goldbergh")
     const ownShop = named.test(shop.name || '');
-    if (!ownShop && !(p.brand ? named.test(p.brand) || named.test(p.title) : named.test(`${p.title} ${decodeURIComponent(p.url).replace(/[-_/]+/g, ' ')}`))) return { reject: 'brand' };
+    // when the shop names another maker, the brand only counts in the product name as the maker
+    // ("Dope Snow ..." or a collaboration "Carhartt WIP x Nike Hoodie"), not as a word in it ("Dope Graphic Tee")
+    const src = named.source.replace(/^\(\^\|\[\^a-z\]\)/, '').replace(/\(\$\|\[\^a-z\]\)$/, '');
+    // the shop's own label ("Fashion Nova" at Fashion Nova): only a collaboration counts
+    const shopWord = String(shop.name || '').toLowerCase().split(/[\s.:]+/)[0];
+    const house = !!(p.brand && shopWord && p.brand.toLowerCase().includes(shopWord));
+    const collab = `(^|[^a-z])x\\s+(${src})(?![a-z])|(^|[^a-z])(${src})\\s+x(?![a-z])`;
+    const asMaker = new RegExp(house ? collab : `^\\s*(${src})(?![a-z])|${collab}`, 'i');
+    if (!ownShop && !(p.brand ? named.test(p.brand) || asMaker.test(p.title) : named.test(`${p.title} ${decodeURIComponent(p.url).replace(/[-_/]+/g, ' ')}`))) return { reject: 'brand' };
   }
   if (req.model && !new RegExp(`(^|[^0-9])${req.model.replace(/\s+/g, '[- ]?')}($|[^0-9])`, 'i').test(`${p.title} ${p.url}`)) return { reject: 'model' };
   const wanted = wantedWords(req);
