@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRequest, searchText, hasSomethingToFind } from '../lib/parse.js';
+import { judge } from '../lib/match.js';
 
 test('the original example request', () => {
   const r = parseRequest("I would like to buy a pair of black trousers, size 38 waist, from an English shop and spend no more than £50");
@@ -79,4 +80,16 @@ test('describing words we do not know are kept for the shop search', () => {
   assert.equal(searchText(r), 'mens golf trousers');
   assert.equal(parseRequest('kilts').keywordSearch, 'kilts'); // typed as written
   assert.equal(parseRequest('kilts').keyword, 'kilt'); // matched on the singular
+});
+
+test('ski brands are understood', () => {
+  assert.equal(parseRequest('Helly Hansen ski jacket').brand, 'Helly Hansen');
+  assert.equal(parseRequest('mens 66 north jacket').brand, '66°North');
+  assert.equal(parseRequest('Atomic ski jacket').brand, 'Atomic');
+  assert.equal(parseRequest('an atomic orange ski jacket').brand, null);     // ordinary word, lower case
+  assert.equal(parseRequest('siroko goggles').brand, 'Siroko');
+  assert.equal(parseRequest('mens ski jacket').brand, null);
+  // a brand's own shop counts as that brand even when its brand field is a stock code
+  const base = { url: 'https://goldbergh.example/products/porter', currency: 'GBP', price: 300, inStock: true, variants: [] };
+  assert.ok(judge({ ...base, title: 'PORTER ski jacket', brand: 'GB00214264' }, parseRequest('goldbergh ski jacket'), { name: 'Goldbergh' }).card);
 });

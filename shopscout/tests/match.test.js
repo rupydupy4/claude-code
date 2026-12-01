@@ -165,3 +165,12 @@ test('brand searches link to the brand site, with the shop kept', () => {
   assert.equal(judge(p, parseRequest('hoodie'), { name: 'X' }).card.brandUrl, null);          // no brand asked for
   assert.equal(judge({ ...p, title: 'Basic Tee', brand: 'Stüssy' }, parseRequest('stussy tee'), { name: 'Stüssy' }).card.brandUrl, null); // the brand's own shop
 });
+
+test('ski brands marking sides with W / M', () => {
+  const base = { url: 'https://atomic.example/products/revent', currency: 'GBP', price: 300, inStock: true, variants: [], category: 'Jackets ski jacket' };
+  const men = parseRequest('mens ski jacket');
+  assert.equal(judge({ ...base, title: 'W Revent 2L Jacket' }, men, { name: 'Atomic' }).reject, 'gender');
+  assert.equal(judge({ ...base, title: 'Revent 3L Jacket W' }, men, { name: 'Atomic' }).reject, 'gender');
+  assert.ok(judge({ ...base, title: 'Revent 3L Jacket M' }, men, { name: 'Atomic' }).card);
+  assert.equal(judge({ ...base, title: 'Revent 3L Jacket M' }, parseRequest('ski jacket'), { name: 'Atomic' }).card.gender, 'men');
+});

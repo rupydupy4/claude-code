@@ -4,6 +4,7 @@
 // a shop that shows another currency for a country is left out of that country).
 // [id, name, host, countries, sells?]
 const ALL = ['GB', 'US', 'CA', 'AU', 'NZ', 'IE'];
+const SNOW = { snow: true };
 const LIST = [
   // started in the UK
   ['crew', 'Crew Clothing', 'www.crewclothing.co.uk', ['GB']],
@@ -75,26 +76,69 @@ const LIST = [
   ['deadstock', 'Deadstock', 'www.deadstock.ca', ['CA']],
   ['asphaltgold', 'Asphaltgold', 'www.asphaltgold.com', ['IE']],
   ['overkill', 'Overkill', 'www.overkillshop.com', ['IE']],
-  // skiwear and outdoor
-  ['picture', 'Picture Organic', 'www.picture-organic-clothing.com', ALL],
-  ['planks', 'Planks', 'planksclothing.com', ['GB']],
+  // skiwear and outdoor. SNOW = a ski/snowboard specialist: its jackets and trousers count as skiwear
+  // even when the name doesn't say "ski" (Atomic's "Revent 3L Jacket")
+  ['picture', 'Picture Organic', 'www.picture-organic-clothing.com', ALL, null, SNOW],
+  ['planks', 'Planks', 'planksclothing.com', ['GB'], null, SNOW],
   ['sealskinz', 'Sealskinz', 'www.sealskinz.com', ['GB']],
-  ['oosc', 'OOSC', 'www.oosc-clothing.com', ['GB', 'US', 'AU']],
-  ['goldbergh', 'Goldbergh', 'www.goldbergh.com', ['GB', 'US', 'IE'], 'women'],
+  ['oosc', 'OOSC', 'www.oosc-clothing.com', ['GB', 'US', 'AU'], null, SNOW],
+  ['goldbergh', 'Goldbergh', 'www.goldbergh.com', ['GB', 'US', 'IE'], 'women', SNOW],
   ['volcom-uk', 'Volcom', 'www.volcom.co.uk', ['GB', 'IE']],
   ['volcom-us', 'Volcom', 'www.volcom.com', ['US', 'CA']],
-  ['obermeyer', 'Obermeyer', 'www.obermeyer.com', ALL],
-  ['686', '686', 'www.686.com', ['US', 'CA', 'IE']],
-  ['spyder', 'Spyder', 'www.spyder.com', ['US', 'CA']],
-  ['flylow', 'Flylow', 'www.flylowgear.com', ['US', 'CA']],
+  ['obermeyer', 'Obermeyer', 'www.obermeyer.com', ALL, null, SNOW],
+  ['686', '686', 'www.686.com', ['US', 'CA', 'IE'], null, SNOW],
+  ['spyder', 'Spyder', 'www.spyder.com', ['US', 'CA'], null, SNOW],
+  ['flylow', 'Flylow', 'www.flylowgear.com', ['US', 'CA'], null, SNOW],
   ['stio', 'Stio', 'www.stio.com', ['US']],
   ['billabong', 'Billabong', 'www.billabong.com', ['US', 'CA']],
   ['ripcurl', 'Rip Curl', 'www.ripcurl.com', ['US']],
   ['roxy', 'Roxy', 'www.roxy.com', ['US', 'CA'], 'women'],
   ['oneill', "O'Neill", 'www.oneill.com', ['IE']],
-  ['rehall', 'Rehall', 'www.rehall.com', ['IE']],
+  ['rehall', 'Rehall', 'www.rehall.com', ['IE'], null, SNOW],
   ['halti', 'Halti', 'www.halti.com', ['IE']],
-  ['rojo', 'Rojo', 'www.rojo.com.au', ['AU', 'NZ'], 'women'],
+  ['rojo', 'Rojo', 'www.rojo.com.au', ['AU', 'NZ'], 'women', SNOW],
+  // ski brands' own shops (checked live 2026-12-01)
+  ['atomic', 'Atomic', 'www.atomic.com', ['GB', 'US', 'CA', 'IE'], null, SNOW],
+  ['armada', 'Armada', 'www.armadaskis.com', ['GB', 'US', 'CA'], null, SNOW],
+  ['arbor', 'Arbor', 'www.arborcollective.com', ['GB', 'US', 'CA', 'IE'], null, SNOW],
+  ['aztech', 'Aztech Mountain', 'www.aztechmountain.com', ALL, null, SNOW],
+  ['fusalp', 'Fusalp', 'www.fusalp.com', ALL, null, SNOW],
+  ['schoffel', 'Schöffel', 'www.schoffelcountry.com', ['GB', 'US', 'IE']],
+  ['tonisailer', 'Toni Sailer', 'www.tonisailer.com', ['GB', 'IE'], null, SNOW],
+  ['trew', 'Trew Gear', 'www.trewgear.com', ALL, null, SNOW],
+  ['l1', 'L1', 'www.l1premiumgoods.com', ['IE'], null, SNOW],
+  ['sportalm', 'Sportalm', 'www.sportalm.at', ['IE'], null, SNOW],
+  ['killtec', 'Killtec', 'www.killtec.de', ['IE']],
+  ['burton', 'Burton', 'www.burton.com', ['US', 'CA'], null, SNOW],
+  ['holden', 'Holden', 'www.holdenouterwear.com', ['US'], null, SNOW],
+  ['jones', 'Jones', 'www.jonessnowboards.com', ['US'], null, SNOW],
+  ['thirtytwo', 'ThirtyTwo', 'www.thirtytwo.com', ['US'], null, SNOW],
+  ['strafe', 'Strafe', 'www.strafeouterwear.com', ['US', 'CA'], null, SNOW],
+  ['westbeach', 'Westbeach', 'www.westbeach.com', ['CA'], null, SNOW],
+  ['karbon', 'Karbon', 'www.karbon.com', ['CA'], null, SNOW],
+  ['dc', 'DC', 'www.dcshoes.com', ['US', 'CA']],
+  ['quiksilver', 'Quiksilver', 'www.quiksilver.com', ['US', 'CA']],
+  ['mackage', 'Mackage', 'www.mackage.com', ['US']],
+  // ski shops that sell the big ski brands (Helly Hansen, The North Face, Kjus, Bogner, Spyder...)
+  ['skiessentials', 'Ski Essentials', 'www.skiessentials.com', ['US', 'CA'], null, SNOW],
+  ['comor', 'Comor Sports', 'www.comorsports.com', ['CA'], null, SNOW],
+  ['skiisandbiikes', 'Skiis & Biikes', 'www.skiisandbiikes.com', ['CA'], null, SNOW],
+  ['snowgum', 'Snowgum', 'www.snowgum.com.au', ['AU'], null, SNOW],
+  ['rhythm', 'Rhythm Snowsports', 'rhythmsnowsports.com.au', ['AU'], null, SNOW],
+  // outdoor brands (their ski kit says "ski" in the name)
+  ['66north', '66°North', 'www.66north.com', ['GB', 'US', 'IE']],
+  ['berghaus', 'Berghaus', 'www.berghaus.com', ['GB', 'US', 'IE']],
+  ['montane', 'Montane', 'www.montane.com', ['GB', 'US', 'CA', 'IE']],
+  ['mountainequipment', 'Mountain Equipment', 'www.mountain-equipment.co.uk', ['GB', 'US']],
+  ['jackwolfskin', 'Jack Wolfskin', 'www.jack-wolfskin.com', ['GB', 'IE']],
+  ['jlindeberg', 'J.Lindeberg', 'www.jlindeberg.com', ['GB', 'IE']],
+  ['xbionic', 'X-Bionic', 'www.x-bionic.com', ALL],
+  ['vuarnet', 'Vuarnet', 'www.vuarnet.com', ['GB', 'CA', 'AU', 'NZ', 'IE']],
+  ['blackdiamond', 'Black Diamond', 'www.blackdiamondequipment.com', ['US', 'CA']],
+  ['outdoorresearch', 'Outdoor Research', 'www.outdoorresearch.com', ['US', 'CA']],
+  ['monsroyale', 'Mons Royale', 'www.monsroyale.com', ['US']],
+  ['smartwool', 'Smartwool', 'www.smartwool.com', ['US', 'CA']],
+  ['sunice', 'Sunice', 'www.sunice.com', ['US', 'CA']],
   // United States
   ['kith', 'Kith', 'kith.com', ALL],
   ['aimeleondore', 'Aimé Leon Dore', 'www.aimeleondore.com', ['US', 'CA', 'AU', 'NZ']],
@@ -146,5 +190,5 @@ const LIST = [
   ['ruby', 'Ruby', 'www.rubynz.com', ALL, 'women'],
 ];
 
-export const SHOPS = LIST.map(([id, name, host, countries, sells]) => ({ id, name, host, countries, sells: sells || null }));
+export const SHOPS = LIST.map(([id, name, host, countries, sells, extra]) => ({ id, name, host, countries, sells: sells || null, ...extra }));
 export const shopsIn = cc => SHOPS.filter(s => s.countries.includes(cc));

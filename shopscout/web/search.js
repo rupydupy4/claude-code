@@ -1,7 +1,7 @@
 // Searching shops straight from the shopper's browser (no server).
 // Uses each Shopify shop's public storefront search, which shows prices in the chosen country's currency.
 // Request reading and matching are the same code the server version uses (lib/parse.js, lib/match.js).
-import { parseRequest, withCountry, searchQueries, hasSomethingToFind } from './lib/parse.js';
+import { parseRequest, withCountry, searchQueries, searchText, hasSomethingToFind } from './lib/parse.js';
 import { judge, linkScore } from './lib/match.js';
 import { currencyOf } from './lib/countries.js';
 import { shopsIn } from './shops.js';
@@ -67,6 +67,19 @@ function toProduct(p, host) {
   return product;
 }
 
+// Ski specialists often name a ski jacket just "Revent 3L Jacket": at those shops, any jacket or
+// trousers counts as skiwear when skiwear is what's wanted.
+const SKI_ITEMS = { 'ski jacket': ['jacket', 'jackets'], 'ski trousers': ['pants', 'trousers'] };
+function skiTag(product, shop, req) {
+  if (!shop.snow || !SKI_ITEMS[req.item]) return product;
+  const t = `${product.title} ${product.category || ''}`;
+  // fleeces, mid-layers, gilets and hoodies aren't ski jackets, even at a ski shop
+  if (/\b(fleece|mid ?-?layer|midlayer|gilet|vest|hoodie|hoody|sweater|t-?shirt|tee|base ?layer)\b/i.test(t)) return product;
+  if (req.item === 'ski jacket' && /\b(jacket|jkt|anorak|shell|parka|coat|smock|insulator|puffer)\b/i.test(t)) product.category = `${product.category || ''} ski jacket`;
+  if (req.item === 'ski trousers' && /\b(pants?|bibs?|trousers?|salopettes?|bottoms?)\b/i.test(t)) product.category = `${product.category || ''} ski pant`;
+  return product;
+}
+
 // "CIALDAT | BLACK" (style name only) -> "Cialdat Trousers – Black"; "BLOCK HOOD" -> "Block Hood"
 const tc = s => s.toLowerCase().replace(/(^|[\s(\[/-])(\w)/g, (m, a, b) => a + b.toUpperCase());
 function tidyTitle(title, type) {
@@ -85,7 +98,13 @@ export async function searchShop(shop, req, outer) {
   try {
     const cc = req.country;
     // these shops' search works best with colour + item; men's/women's is sorted out afterwards
-    const terms = [...new Set(searchQueries(req, { gender: false }).map(x => x.q))].slice(0, 3);
+    let terms = [...new Set(searchQueries(req, { gender: false }).map(x => x.q))].slice(0, 3);
+    // at a ski specialist, also search the plain word ("jacket"), since their names often leave out "ski"
+    if (shop.snow && SKI_ITEMS[req.item]) {
+      const plain = searchText({ ...req, item: null, keyword: null, keywordSearch: SKI_ITEMS[req.item][0] }, { gender: false, term: SKI_ITEMS[req.item][0] });
+      terms = [...new Set([terms[0], plain, ...terms.slice(1)])].slice(0, 3);
+    }
+    const prod = p => skiTag(toProduct(p, shop.host), shop, req);
     const data = await gql(shop.host, `query @inContext(country: ${cc}) { ${terms.map((t, i) =>
       `s${i}: search(query: ${str(t)}, first: ${PER_TERM}, types: PRODUCT, unavailableProducts: HIDE) { nodes { ... on Product { ${BASIC} } } }`).join(' ')} }`, ctl.signal);
 
@@ -102,7 +121,7 @@ export async function searchShop(shop, req, outer) {
 
     // first pass on name, type and price alone; colour and size need each product's options
     const loose = { ...req, colour: null, size: null, minPrice: null };
-    let keep = found.filter(p => p.availableForSale && judge(toProduct(p, shop.host), loose, shop).card)
+    let keep = found.filter(p => p.availableForSale && judge(prod(p), loose, shop).card)
       .map((p, i) => ({ p, s: linkScore(`${p.title} ${p.handle}`, req) - i * 0.01 }))
       .sort((a, b) => b.s - a.s).slice(0, MAX_CHECK).map(x => x.p);
 
@@ -113,11 +132,11 @@ export async function searchShop(shop, req, outer) {
 
     const cards = [];
     for (const p of keep) {
-      const r = judge(toProduct(p, shop.host), req, shop);
+      const product = prod(p);
+      const r = judge(product, req, shop);
       if (!r.card) continue;
       r.card.title = tidyTitle(r.card.title, p.productType);
-      const prod = toProduct(p, shop.host);
-      if (!r.card.wasPrice && prod.wasPrice) r.card.wasPrice = prod.wasPrice;
+      if (!r.card.wasPrice && product.wasPrice) r.card.wasPrice = product.wasPrice;
       cards.push(r.card);
     }
     return { ok: true, cards };

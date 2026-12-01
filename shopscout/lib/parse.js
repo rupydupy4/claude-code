@@ -161,8 +161,31 @@ export const BRANDS = {
   'Kith': ['kith'], 'Aimé Leon Dore': ['aime leon dore', 'aimé leon dore', 'ald'], 'Skims': ['skims'], 'Good American': ['good american'],
   'Pangaia': ['pangaia'], 'Gant': ['gant'], 'Hackett': ['hackett'], 'Ma.Strum': ['ma.strum', 'mastrum'], 'Weekend Offender': ['weekend offender'],
   'Pretty Green': ['pretty green'], 'Sunspel': ['sunspel'], 'Finisterre': ['finisterre'], 'Spyder': ['spyder'],
+  // ski and snowboard
+  '66°North': ['66°north', '66 north', '66north', '66° north'], 'Adidas Terrex': ['adidas terrex', 'terrex'], 'Airblaster': ['airblaster'],
+  'Anon': ['anon'], 'Analog': ['analog'], 'Armada': ['armada'], 'Arbor': ['arbor'], 'Atomic': ['atomic'], 'Aztech Mountain': ['aztech mountain', 'aztech'],
+  'Bataleon': ['bataleon'], 'Black Diamond': ['black diamond'], 'Bogner': ['bogner'], 'Bonfire': ['bonfire'], 'Burton': ['burton'],
+  'Colmar': ['colmar'], 'Colourwear': ['colour wear', 'colourwear'], 'Cordova': ['cordova'], 'Dainese': ['dainese'], 'Dare 2b': ['dare 2b', 'dare2b', 'dare to be'],
+  'Descente': ['descente'], 'Dior': ['dior'], 'Dope': ['dope snow', 'dope'], 'DC': ['dc shoes', 'dc'], 'Fendi': ['fendi'], 'Falke': ['falke'],
+  'Flylow': ['flylow'], 'Fusalp': ['fusalp'], 'Goldbergh': ['goldbergh'], 'Goldwin': ['goldwin'], 'Haglöfs': ['haglöfs', 'haglofs'], 'Halti': ['halti'],
+  'Henri Duvillard': ['henri duvillard'], 'Hestra': ['hestra'], 'Holden': ['holden'], 'Icebreaker': ['icebreaker'], 'Icepeak': ['icepeak'],
+  'J.Lindeberg': ['j.lindeberg', 'j lindeberg', 'jlindeberg', 'lindeberg'], 'Jack Wolfskin': ['jack wolfskin'], 'Jones': ['jones snowboards', 'jones'],
+  'Karbon': ['karbon'], 'Killtec': ['killtec'], 'Kjus': ['kjus'], 'La Sportiva': ['la sportiva'], 'Lafuma': ['lafuma'], 'L1': ['l1 premium goods', 'l1'],
+  'Lib Tech': ['lib tech', 'libtech'], 'Line': ['line skis'], 'Luhta': ['luhta'], 'Mackage': ['mackage'], 'Maloja': ['maloja'], 'Mammut': ['mammut'],
+  'Marmot': ['marmot'], 'Mons Royale': ['mons royale'], 'Montec': ['montec'], 'Mountain Equipment': ['mountain equipment'], 'Mountain Force': ['mountain force'],
+  'Mountain Hardwear': ['mountain hardwear'], 'Mountain Warehouse': ['mountain warehouse'], 'Nikita': ['nikita'], 'Nitro': ['nitro snowboards', 'nitro'],
+  'Never Summer': ['never summer'], 'Norrøna': ['norrøna', 'norrona'], 'Odlo': ['odlo'], "O'Neill": ["o'neill", 'oneill', 'o neill'], 'Obermeyer': ['obermeyer'],
+  'Ortovox': ['ortovox'], 'Outdoor Research': ['outdoor research'], 'Peak Performance': ['peak performance'], 'Perfect Moment': ['perfect moment'],
+  'Phenix': ['phenix'], 'Picture': ['picture organic clothing', 'picture organic', 'picture'], 'Planks': ['planks'], 'Poivre Blanc': ['poivre blanc'],
+  'Prada': ['prada'], 'Protest': ['protest'], 'Ride': ['ride snowboards'], 'Rossignol': ['rossignol'], 'Roxy': ['roxy'], 'Schöffel': ['schöffel', 'schoffel'],
+  'Scott': ['scott sports'], 'Smartwool': ['smartwool'], 'Sportalm': ['sportalm'], 'Stance': ['stance'], 'Stio': ['stio'], 'Strafe': ['strafe'],
+  'Sunice': ['sunice'], 'Sweet Protection': ['sweet protection'], 'Swany': ['swany'], 'Therm-ic': ['therm-ic', 'thermic'], 'ThirtyTwo': ['thirtytwo', 'thirty two', '32 snowboarding'],
+  'Toni Sailer': ['toni sailer'], 'Trespass': ['trespass'], 'Trew': ['trew gear', 'trew'], 'Trashbags': ['trashbags'], 'Vaude': ['vaude'], 'Vuarnet': ['vuarnet'],
+  'Westbeach': ['westbeach'], 'Wedze': ['wedze'], 'X-Bionic': ['x-bionic', 'x bionic'], 'Siroko': ['siroko'], 'OOSC': ['oosc'], '686': ['686'],
 };
-const AMBIGUOUS_BRANDS = new Set(['palace', 'supreme', 'champion', 'represent', 'boss', 'ald', 'rab', 'columbia', 'diesel']);
+const AMBIGUOUS_BRANDS = new Set(['palace', 'supreme', 'champion', 'represent', 'boss', 'ald', 'rab', 'columbia', 'diesel',
+  'anon', 'analog', 'atomic', 'arbor', 'bonfire', 'dope', 'dc', 'holden', 'jones', 'l1', 'nitro', 'picture', 'planks', 'protest',
+  'stance', 'strafe', 'trew', 'phenix', 'nikita', 'cordova', '686', 'terrex']);
 const BRAND_ALIASES =Object.entries(BRANDS).flatMap(([b, as]) => as.map(a => [a, b])).sort((x, y) => y[0].length - x[0].length);
 export const brandPattern = alias => alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\.\s?/g, '\\.?\\s?').replace(/ /g, '[- ]?').replace(/'/g, "'?").replace(/&/g, '(?:&|and)');
 export const brandRegex = brand => new RegExp(`(^|[^a-z])(${(BRANDS[brand] || [brand.toLowerCase()]).map(brandPattern).join('|')})($|[^a-z])`, 'i');

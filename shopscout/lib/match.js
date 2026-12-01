@@ -26,10 +26,16 @@ const OPPOSITE = {
 const MENS = /\b(men|mens|men's|male|gents|gent's)\b|\/mens?\//i;
 const WOMENS = /\b(women|womens|women's|ladies|ladies'|female|maternity)\b|\/womens?\//i;
 
+// Ski brands mark sides with a capital letter: "W Revent 2L Jacket", "Revent 3L Jacket M", "Wmns ..."
+const SHORT_W = /(^|\s)(W|Wmns|Wms|WMNS)(\s|$)/;
+const SHORT_M = /(^|\s)(M|Mns)(\s|$)/;
+const shortSide = title => (SHORT_W.test(title || '') ? 'women' : SHORT_M.test(title || '') ? 'men' : null);
+
 // 'men' | 'women' | null (unisex / can't tell) from a product's name, address and category
-export function genderOf(text, shop = {}) {
+export function genderOf(text, shop = {}, title = '') {
   const s = ' ' + text + ' ';
-  const m = MENS.test(s), w = WOMENS.test(s);
+  const short = shortSide(title);
+  const m = MENS.test(s) || short === 'men', w = WOMENS.test(s) || short === 'women';
   if (m && !w) return 'men';
   if (w && !m) return 'women';
   if (!m && !w && shop.sells) return shop.sells;
@@ -92,7 +98,9 @@ export function judge(p, req, shop) {
   // a named brand must be the product's brand (shop's brand field, or in the name / address)
   if (req.brand) {
     const named = brandRegex(req.brand);
-    if (!(p.brand ? named.test(p.brand) || named.test(p.title) : named.test(`${p.title} ${decodeURIComponent(p.url).replace(/[-_/]+/g, ' ')}`))) return { reject: 'brand' };
+    // (a brand's own shop counts too: Goldbergh's brand field is a stock code, not "Goldbergh")
+    const ownShop = named.test(shop.name || '');
+    if (!ownShop && !(p.brand ? named.test(p.brand) || named.test(p.title) : named.test(`${p.title} ${decodeURIComponent(p.url).replace(/[-_/]+/g, ' ')}`))) return { reject: 'brand' };
   }
   if (req.model && !new RegExp(`(^|[^0-9])${req.model.replace(/\s+/g, '[- ]?')}($|[^0-9])`, 'i').test(`${p.title} ${p.url}`)) return { reject: 'model' };
   const wanted = wantedWords(req);
@@ -114,6 +122,8 @@ export function judge(p, req, shop) {
   }
   for (const w of req.modifiers || []) if (has(text, w.replace(/s$/, ''))) styleBonus += 0.2;
   if (req.gender && OPPOSITE[req.gender].test(' ' + p.title + ' ' + p.url + ' ')) return { reject: 'gender' };
+  const short = shortSide(p.title);
+  if (req.gender && short && short !== req.gender) return { reject: 'gender' };
   if (KIDS.test(p.title) && !KIDS.test(req.raw || '')) return { reject: 'kids' };
 
   // colour: prefer variant colours, else the title / product colour
@@ -178,7 +188,7 @@ export function judge(p, req, shop) {
       // the maker, when it isn't the shop itself (shown on the card: "Goodhood · Nike")
       brand: p.brand && p.brand.toLowerCase() !== String(shop.name || '').toLowerCase() ? p.brand : null,
       // a product only found by the "mens ..." (or "womens ...") search is taken to be that side
-      gender: req.gender || genderOf(text, shop) || p.genderHint || null,
+      gender: req.gender || genderOf(text, shop, p.title) || p.genderHint || null,
       url,
       image,
       price,
