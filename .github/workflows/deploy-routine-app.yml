@@ -3,7 +3,7 @@ name: Deploy apps to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['routine-reminder-app/**', 'safe-plate/**', 'breakfree/**', 'jarvis/**', 'family-chores-phone/**', '.github/workflows/deploy-routine-app.yml']
+    paths: ['routine-reminder-app/**', 'safe-plate/**', 'breakfree/**', 'jarvis/**', 'family-chores-phone/**', 'shopscout/web/**', 'shopscout/lib/**', 'shopscout/tools/build-web.mjs', '.github/workflows/deploy-routine-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -69,6 +69,7 @@ jobs:
           cp -r jarvis/dist/. _site/jarvis/
           mkdir -p _site/family-chores
           cp -r family-chores-phone/dist/. _site/family-chores/
+          node shopscout/tools/build-web.mjs _site/shopscout
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

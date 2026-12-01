@@ -60,7 +60,9 @@ export function itemWords(item) {
 
 const KIDS = /\b(kids?|boys?|girls?|baby|babies|toddlers?|infants?|juniors?|children|childrens|child's|youth|\d{1,2}-\d{1,2} ?(?:yrs|years))\b/i;
 const LEGWEAR_SPECIALS = ['pyjama', 'pj', 'lounge', 'sleep', 'ski', 'yoga', 'track', 'jogger', 'jogging', 'legging', 'swim', 'fleece', 'thermal', 'waterproof', 'over trouser', 'maternity'];
-const EXCLUDE = { trousers: LEGWEAR_SPECIALS, chinos: LEGWEAR_SPECIALS, jeans: ['pyjama', 'maternity'] };
+// "trainer socks" / "trainer liners" aren't trainers
+const SHOE_EXTRAS = ['sock', 'socks', 'liner', 'liners', 'laces', 'cleaner', 'insole', 'insoles'];
+const EXCLUDE = { trousers: LEGWEAR_SPECIALS, chinos: LEGWEAR_SPECIALS, jeans: ['pyjama', 'maternity'], trainers: SHOE_EXTRAS };
 
 const has = (text, word) => new RegExp(`\\b${word.replace(/[-]/g, '[- ]?')}`, 'i').test(text);
 

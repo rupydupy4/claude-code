@@ -121,3 +121,11 @@ test('products are tagged men\'s or women\'s, and ski trousers match their many 
   ], req, 3);
   assert.deepEqual(picked, ['https://x.test/m1-salopettes', 'https://x.test/w1-salopettes', 'https://x.test/m2-salopettes']);
 });
+
+test('trainer socks and liners are not trainers', () => {
+  const req = parseRequest('white trainers');
+  const shoe = { title: 'Court Trainers White', url: 'https://shop.example/p/court-trainers', currency: 'GBP', price: 60, inStock: true, variants: [] };
+  assert.ok(judge(shoe, req, shop).card);
+  assert.equal(judge({ ...shoe, title: '5 Pack Trainer Socks White' }, req, shop).reject, 'item');
+  assert.equal(judge({ ...shoe, title: "Men's Trainer Liner White" }, req, shop).reject, 'item');
+});

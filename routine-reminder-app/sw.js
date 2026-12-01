@@ -18,8 +18,8 @@ self.addEventListener('activate', (event) => {
 // Network first so updates show up, cache as offline fallback.
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  // Other apps on this site (/safe-plate/, /breakfree/, /jarvis/, /family-chores/) handle their own requests.
-  if (event.request.method !== 'GET' || url.origin !== self.location.origin || /\/(safe-plate|breakfree|jarvis|family-chores)\//.test(url.pathname)) return;
+  // Other apps on this site (/safe-plate/, /breakfree/, /jarvis/, /family-chores/, /shopscout/) handle their own requests.
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin || /\/(safe-plate|breakfree|jarvis|family-chores|shopscout)\//.test(url.pathname)) return;
   event.respondWith(
     fetch(event.request)
       .then((res) => {

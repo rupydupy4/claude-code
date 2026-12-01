@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShopScout</title>
+  <meta name="description" content="Say what you want to buy. ShopScout checks the shops in your country and shows what fits your size and budget.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23141414'/><path d='M9 22l6-12 2 7 6-6' fill='none' stroke='%23f2c230' stroke-width='3.2' stroke-linecap='square'/></svg>">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="ShopScout">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="/" aria-label="ShopScout home">Shop<b>Scout</b></a>
+      <div class="top-right">
+        <label class="country-pick" title="Which country's shops to search">
+          <span class="sr">Shopping in</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>
+          <select id="countrySel"><option>UK</option></select>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Find it, wherever you shop.</h1>
+      <p class="lede">Say what you want, with your size and budget. We'll check the shops in your country for you.</p>
+      <form id="form" class="ask" autocomplete="off">
+        <label for="q" class="sr">What are you looking for?</label>
+        <textarea id="q" rows="1" placeholder="What are you looking for?"></textarea>
+        <button type="submit" id="go">Search</button>
+      </form>
+      <div class="examples" id="examples" aria-label="Example requests">
+        <button type="button">Black hoodie</button>
+        <button type="button">Men's jeans, 34 waist</button>
+        <button type="button">Women's black dress</button>
+        <button type="button">Salopettes</button>
+      </div>
+      <div class="saved" id="saved" hidden>
+        <h2>Saved searches</h2>
+        <div class="saved-list" id="savedList"></div>
+      </div>
+    </section>
+
+    <section id="status" class="status" hidden>
+      <div class="understood" id="understood"></div>
+      <div class="progress" id="progress"><i></i></div>
+      <details class="shops-wrap" id="shopsWrap">
+        <summary id="shopsSummary">Checking shops</summary>
+        <div class="shops" id="shops"></div>
+      </details>
+    </section>
+
+    <section id="results" hidden>
+      <div class="results-bar">
+        <h2 id="resultsTitle">Results</h2>
+        <button type="button" class="save-btn" id="saveBtn" hidden aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4.2-6 4.2z"/></svg>
+          <span>Save search</span>
+        </button>
+        <label class="sort">Sort
+          <select id="sort">
+            <option value="best">Best match</option>
+            <option value="low">Price, low to high</option>
+            <option value="high">Price, high to low</option>
+          </select>
+        </label>
+      </div>
+      <div class="refine" id="refine" hidden>
+        <div class="seg" id="genderSeg" role="group" aria-label="Men's or women's" hidden>
+          <button type="button" data-g="" aria-pressed="true">All</button>
+          <button type="button" data-g="men" aria-pressed="false">Men</button>
+          <button type="button" data-g="women" aria-pressed="false">Women</button>
+        </div>
+        <label class="toggle" id="sizeOnlyWrap" hidden>
+          <input type="checkbox" id="sizeOnly">
+          <span>Only where my size is confirmed</span>
+        </label>
+        <div class="shopfilter" id="shopFilter" aria-label="Filter by shop"></div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <p class="empty" id="empty" hidden></p>
+    </section>
+
+    <section class="how" id="how">
+      <p id="shopNames">Live prices and stock straight from the shops. No sponsored results.</p>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Prices can change. Check the shop's page before you buy. ShopScout keeps nothing about you: searches go straight from your phone to the shops, and saved searches stay on your phone.</p>
+  </footer>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
